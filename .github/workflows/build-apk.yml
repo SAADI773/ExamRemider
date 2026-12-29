@@ -38,6 +38,15 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platform-tools"
           "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || echo "Letting AGP download required platform"
+          SDKMANAGER=$(command -v sdkmanager || ls "${SDK_DIR}/cmdline-tools"/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found in ${SDK_DIR}" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools"
+          "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || echo "Letting AGP download required platform"
 
       - name: Prepare debug keystore for CI build
         run: |

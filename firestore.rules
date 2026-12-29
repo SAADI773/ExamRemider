@@ -1,0 +1,144 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSubjectKey(key) {
+      return key in ['math', 'science', 'cs', 'language', 'humanities', 'business', 'medical', 'law', 'general'];
+    }
+
+    function isValidExam(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.subjectKey is string &&
+             isValidSubjectKey(data.subjectKey) &&
+             data.examTimeMillis is int &&
+             data.examTimeMillis > 0 &&
+             data.durationMinutes is int &&
+             data.durationMinutes >= 15 &&
+             data.durationMinutes <= 720 &&
+             data.remind3Days is bool &&
+             data.remind2Days is bool &&
+             data.remind1Day is bool &&
+             data.remind1Hour is bool &&
+             data.completed is bool &&
+             (!('courseCode' in data) || (data.courseCode is string && data.courseCode.size() <= 24)) &&
+             (!('room' in data) || (data.room is string && data.room.size() <= 80)) &&
+             (!('seat' in data) || (data.seat is string && data.seat.size() <= 32)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.defaultRemind3Days is bool &&
+             data.defaultRemind2Days is bool &&
+             data.defaultRemind1Day is bool &&
+             data.defaultRemind1Hour is bool;
+    }
+
+    match /users/{userId}/exams/{examId} {
+      allow get: if isOwner(userId) && isValidId(examId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(examId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'subjectKey', 'examTimeMillis', 'durationMinutes',
+                         'remind3Days', 'remind2Days', 'remind1Day', 'remind1Hour',
+                         'completed', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'courseCode', 'subjectKey', 'examTimeMillis', 'durationMinutes',
+                         'room', 'seat', 'notes',
+                         'remind3Days', 'remind2Days', 'remind1Day', 'remind1Hour',
+                         'completed', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidExam(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(examId) &&
+                       isValidExam(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'courseCode', 'subjectKey', 'examTimeMillis', 'durationMinutes',
+                         'room', 'seat', 'notes',
+                         'remind3Days', 'remind2Days', 'remind1Day', 'remind1Hour',
+                         'completed', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(examId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(prefId) && prefId == 'default';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(prefId) &&
+                       prefId == 'default' &&
+                       incoming().keys().hasAll([
+                         'userId', 'defaultRemind3Days', 'defaultRemind2Days',
+                         'defaultRemind1Day', 'defaultRemind1Hour', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'defaultRemind3Days', 'defaultRemind2Days',
+                         'defaultRemind1Day', 'defaultRemind1Hour', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidPreferences(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(prefId) &&
+                       prefId == 'default' &&
+                       isValidPreferences(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'defaultRemind3Days', 'defaultRemind2Days',
+                         'defaultRemind1Day', 'defaultRemind1Hour', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(prefId) && prefId == 'default';
+    }
+  }
+}

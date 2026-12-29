@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Exam Reminder</string>
+
+    <!-- Navigation -->
+    <string name="nav_exams">Exams</string>
+    <string name="nav_alerts">Alerts</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Auth -->
+    <string name="auth_tagline">Stay ahead of every exam</string>
+    <string name="auth_subtitle">Automatic reminders 3 days, 2 days, 1 day, and 1 hour before each exam—backed up securely to your account.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_signing_in">Signing in…</string>
+    <string name="auth_try_demo">Try Demo Account</string>
+    <string name="auth_demo_hint">Explore with sample exams · Local preview only</string>
+    <string name="demo_mode_label">Demo Mode</string>
+    <string name="demo_mode_exit">Exit demo</string>
+    <string name="auth_hero_desc">Illustration of study desk with textbooks, countdown clock, and reminder bells</string>
+
+    <!-- Home -->
+    <string name="next_exam_label">NEXT UP</string>
+    <string name="add_exam">Add exam</string>
+    <string name="empty_exams_title">No exams scheduled yet</string>
+    <string name="empty_exams_subtitle">Add your first exam to automatically schedule 3-day, 2-day, 1-day, and 1-hour alerts.</string>
+    <string name="empty_exams_desc">Illustration of open notebook, pencil, and calendar with reminder dots</string>
+    <string name="search_exams_hint">Search subjects, codes, or rooms</string>
+    <string name="header_banner_desc">Abstract midnight navy geometric clock rings background</string>
+
+    <!-- Reminders -->
+    <string name="reminder_3d_label">3 days before</string>
+    <string name="reminder_2d_label">2 days before</string>
+    <string name="reminder_1d_label">1 day before</string>
+    <string name="reminder_1h_label">1 hour before</string>
+
+    <string name="reminder_3d_short">3d</string>
+    <string name="reminder_2d_short">2d</string>
+    <string name="reminder_1d_short">1d</string>
+    <string name="reminder_1h_short">1h</string>
+
+    <string name="notification_channel_urgent_name">Exam Alerts (1 Hour Before)</string>
+    <string name="notification_channel_urgent_desc">High-priority alerts 1 hour before an exam starts</string>
+    <string name="notification_channel_advance_name">Exam Reminders (3d, 2d, 1d)</string>
+    <string name="notification_channel_advance_desc">Advance countdown reminders 3 days, 2 days, and 1 day before exams</string>
+
+    <!-- Actions & Labels -->
+    <string name="save_exam">Save exam</string>
+    <string name="update_exam">Update exam</string>
+    <string name="delete_exam">Delete exam</string>
+    <string name="mark_completed">Mark completed</string>
+    <string name="mark_upcoming">Reopen exam</string>
+    <string name="send_test_alert">Send test alert</string>
+    <string name="sign_out">Sign out</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="retry">Retry</string>
+    <string name="allow_notifications">Enable alerts</string>
+    <string name="allow_exact_alarms">Allow exact timing</string>
+</resources>

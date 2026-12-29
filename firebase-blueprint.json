@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "Exam": {
+      "title": "Exam",
+      "description": "A scheduled exam with automatic 4-stage reminder flags (3 days, 2 days, 1 day, and 1 hour before).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the path wildcard."
+        },
+        "title": {
+          "type": "string",
+          "description": "Exam title or subject name (1-80 characters)."
+        },
+        "courseCode": {
+          "type": "string",
+          "description": "Optional course code (up to 24 characters)."
+        },
+        "subjectKey": {
+          "type": "string",
+          "description": "Accent category key.",
+          "enum": ["math", "science", "cs", "language", "humanities", "business", "medical", "law", "general"]
+        },
+        "examTimeMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the exam start time."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Exam duration in minutes (15-720)."
+        },
+        "room": {
+          "type": "string",
+          "description": "Optional room, building, or hall (up to 80 characters)."
+        },
+        "seat": {
+          "type": "string",
+          "description": "Optional seat number (up to 32 characters)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional study notes or checklist (up to 500 characters)."
+        },
+        "remind3Days": {
+          "type": "boolean",
+          "description": "Schedule a reminder 3 days before the exam."
+        },
+        "remind2Days": {
+          "type": "boolean",
+          "description": "Schedule a reminder 2 days before the exam."
+        },
+        "remind1Day": {
+          "type": "boolean",
+          "description": "Schedule a reminder 1 day before the exam."
+        },
+        "remind1Hour": {
+          "type": "boolean",
+          "description": "Schedule a reminder 1 hour before the exam."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the exam has been marked completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subjectKey",
+        "examTimeMillis",
+        "durationMinutes",
+        "remind3Days",
+        "remind2Days",
+        "remind1Day",
+        "remind1Hour",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Default reminder preferences for newly created exams.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the path wildcard."
+        },
+        "defaultRemind3Days": {
+          "type": "boolean",
+          "description": "Default state for the 3-day-before reminder."
+        },
+        "defaultRemind2Days": {
+          "type": "boolean",
+          "description": "Default state for the 2-day-before reminder."
+        },
+        "defaultRemind1Day": {
+          "type": "boolean",
+          "description": "Default state for the 1-day-before reminder."
+        },
+        "defaultRemind1Hour": {
+          "type": "boolean",
+          "description": "Default state for the 1-hour-before reminder."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "defaultRemind3Days",
+        "defaultRemind2Days",
+        "defaultRemind1Day",
+        "defaultRemind1Hour",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "User-owned exam entries with 4-stage reminder settings."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User-owned default reminder preferences."
+    }
+  }
+}

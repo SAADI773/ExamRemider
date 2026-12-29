@@ -1,0 +1,6 @@
+{
+  "name": "Exam Reminder",
+  "description": "Smart exam countdown and scheduled alert tracker with automatic reminders 3 days, 2 days, 1 day, and 1 hour before each exam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

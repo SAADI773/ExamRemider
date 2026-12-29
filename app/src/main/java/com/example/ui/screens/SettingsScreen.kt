@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,9 +25,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AlarmOn
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -36,9 +46,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ReminderStage
 import com.example.data.UserPreferences
 import com.example.ui.components.stagePaletteFor
+import com.example.ui.theme.AppAccentPalette
+import com.example.ui.theme.ExamThemeTokens
+import com.example.ui.theme.ThemeMode
 
 @Composable
 fun SettingsScreen(
@@ -63,6 +80,11 @@ fun SettingsScreen(
     onSendTestAlert: () -> Unit,
     onRescheduleAll: () -> Unit,
     onSignOut: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    accentPalette: AppAccentPalette = AppAccentPalette.COBALT,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
+    onAccentPaletteChange: (AppAccentPalette) -> Unit = {},
+    onReplayGuides: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val resolvedName = displayName.takeIf { it.isNotBlank() } ?: "Student Account"
@@ -151,13 +173,23 @@ fun SettingsScreen(
                                 )
                             }
                             Text(
-                                text = if (isDemoMode) "Demo preview (changes not synced)" else "Cloud sync enabled",
+                                text = if (isDemoMode) "Demo preview (changes not synced)" else "Local profile · Cloud sync coming in Phase 2",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isDemoMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                             )
                         }
                     }
                 }
+            }
+
+            // Appearance: Day/Night Toggle & Multiple Color Selection
+            item(key = "appearance_card") {
+                AppearanceSettingsCard(
+                    themeMode = themeMode,
+                    accentPalette = accentPalette,
+                    onThemeModeChange = onThemeModeChange,
+                    onAccentPaletteChange = onAccentPaletteChange
+                )
             }
 
             // Notification & Alarm Health
@@ -344,7 +376,33 @@ fun SettingsScreen(
                 }
             }
 
-            // Sign Out
+            // Replay first-time page story guides
+            item(key = "replay_guides") {
+                OutlinedButton(
+                    onClick = onReplayGuides,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("settings_replay_guides_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Replay Page Guides",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Sign Out / Switch Account
             item(key = "sign_out") {
                 OutlinedButton(
                     onClick = onSignOut,
@@ -365,9 +423,187 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isDemoMode) "Exit demo & sign in" else "Sign out",
+                        text = if (isDemoMode) "Exit demo" else "Switch / Sign out",
                         style = MaterialTheme.typography.labelLarge
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsCard(
+    themeMode: ThemeMode,
+    accentPalette: AppAccentPalette,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onAccentPaletteChange: (AppAccentPalette) -> Unit
+) {
+    val isDark = ExamThemeTokens.isDark
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Appearance & Theme",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Switch Day or Night and pick your accent color.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Day / Night / Auto segmented selector
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        val selected = mode == themeMode
+                        val icon = when (mode) {
+                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                            ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                        }
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = { onThemeModeChange(mode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("theme_mode_${mode.key}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = "${mode.label} mode",
+                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Color Palette Swatches (6 selectable options)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Accent Color · ${accentPalette.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AppAccentPalette.entries.forEach { palette ->
+                        val selected = palette == accentPalette
+                        val scale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "swatch_scale_${palette.key}"
+                        )
+                        val swatchColor = if (isDark) palette.darkPrimary else palette.lightPrimary
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onAccentPaletteChange(palette) }
+                                .padding(horizontal = 2.dp, vertical = 4.dp)
+                                .testTag("accent_swatch_${palette.key}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(palette.heroEnd, swatchColor)
+                                        )
+                                    )
+                            ) {
+                                if (selected) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.92f))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "${palette.label} selected",
+                                            tint = palette.heroEnd,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = palette.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -410,7 +646,9 @@ private fun HealthRow(
             onClick = onClick,
             shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.testTag(testTag)
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag(testTag)
         ) {
             Text(buttonLabel, style = MaterialTheme.typography.labelMedium)
         }

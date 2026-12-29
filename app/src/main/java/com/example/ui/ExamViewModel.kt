@@ -1,15 +1,12 @@
 package com.example.ui
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.Exam
-import com.example.data.ExamDataSource
+import com.example.data.LocalExamRepository
 import com.example.data.ReminderStage
 import com.example.data.ScheduledAlertItem
 import com.example.data.UserPreferences
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +15,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -51,8 +47,8 @@ enum class AppTab(val label: String) {
 }
 
 class ExamViewModel(
-    private val repository: ExamDataSource,
-    private val currentUserId: String
+    private val repository: LocalExamRepository,
+    private val accountId: String
 ) : ViewModel() {
 
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
@@ -70,36 +66,19 @@ class ExamViewModel(
     private val _feedback = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val feedback: SharedFlow<String> = _feedback.asSharedFlow()
 
-    val examsState: StateFlow<UiState<List<Exam>>> = repository.observeExams(currentUserId)
+    val examsState: StateFlow<UiState<List<Exam>>> = repository.observeExams(accountId)
         .map<List<Exam>, UiState<List<Exam>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing exams", rootError)
-            emit(UiState.Error(rootError.message ?: "Unable to load exams. Please retry."))
-        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
 
-    val preferencesState: StateFlow<UserPreferences> = repository.observePreferences(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing preferences", firestoreError ?: error)
-            emit(UserPreferences(userId = currentUserId))
-        }
+    val preferencesState: StateFlow<UserPreferences> = repository.observePreferences(accountId)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UserPreferences(userId = currentUserId)
+            initialValue = UserPreferences(accountId = accountId)
         )
 
     val filteredExams: StateFlow<List<Exam>> = combine(
@@ -182,74 +161,61 @@ class ExamViewModel(
 
     fun saveExam(draft: Exam, onSaved: (String) -> Unit) {
         if (_isSaving.value) return
-        viewModelScope.launch {
-            _isSaving.value = true
-            val result = if (draft.id.isBlank()) {
-                repository.createExam(draft)
-            } else {
-                repository.updateExam(draft).map { draft.id }
-            }
-            _isSaving.value = false
-            result.onSuccess { savedId ->
-                _feedback.tryEmit(
-                    if (draft.id.isBlank()) "Exam scheduled with your selected alerts"
-                    else "Exam & alerts updated"
-                )
-                onSaved(savedId)
-            }.onFailure { error ->
-                _feedback.tryEmit(error.message ?: "Could not save exam. Please try again.")
-            }
+        _isSaving.value = true
+        val result = if (draft.id.isBlank()) {
+            repository.createExam(accountId, draft)
+        } else {
+            repository.updateExam(accountId, draft).map { draft.id }
+        }
+        _isSaving.value = false
+        result.onSuccess { savedId ->
+            _feedback.tryEmit(
+                if (draft.id.isBlank()) "Exam scheduled with your selected alerts"
+                else "Exam & alerts updated"
+            )
+            onSaved(savedId)
+        }.onFailure { error ->
+            _feedback.tryEmit(error.message ?: "Could not save exam. Please try again.")
         }
     }
 
     fun toggleReminderStage(examId: String, stage: ReminderStage, enabled: Boolean) {
-        viewModelScope.launch {
-            repository.toggleReminderStage(examId, stage, enabled)
-                .onSuccess {
-                    val stateWord = if (enabled) "enabled" else "muted"
-                    _feedback.tryEmit("${stage.fullLabel} alert $stateWord")
-                }
-                .onFailure { error ->
-                    _feedback.tryEmit(error.message ?: "Could not update reminder")
-                }
-        }
+        repository.toggleReminderStage(accountId, examId, stage, enabled)
+            .onSuccess {
+                val stateWord = if (enabled) "enabled" else "muted"
+                _feedback.tryEmit("${stage.fullLabel} alert $stateWord")
+            }
+            .onFailure { error ->
+                _feedback.tryEmit(error.message ?: "Could not update reminder")
+            }
     }
 
     fun toggleCompleted(examId: String, completed: Boolean) {
-        viewModelScope.launch {
-            repository.toggleCompleted(examId, completed)
-                .onSuccess {
-                    _feedback.tryEmit(
-                        if (completed) "Marked complete — alerts cancelled"
-                        else "Exam reopened — alerts re-armed"
-                    )
-                }
-                .onFailure { error ->
-                    _feedback.tryEmit(error.message ?: "Could not update status")
-                }
-        }
+        repository.toggleCompleted(accountId, examId, completed)
+            .onSuccess {
+                _feedback.tryEmit(
+                    if (completed) "Marked complete — alerts paused"
+                    else "Exam reopened — alerts re-armed"
+                )
+            }
+            .onFailure { error ->
+                _feedback.tryEmit(error.message ?: "Could not update status")
+            }
     }
 
     fun deleteExam(examId: String, onDeleted: () -> Unit) {
-        viewModelScope.launch {
-            repository.deleteExam(examId)
-                .onSuccess {
-                    _feedback.tryEmit("Exam removed")
-                    onDeleted()
-                }
-                .onFailure { error ->
-                    _feedback.tryEmit(error.message ?: "Could not delete exam")
-                }
-        }
+        repository.deleteExam(accountId, examId)
+            .onSuccess {
+                _feedback.tryEmit("Exam removed")
+                onDeleted()
+            }
+            .onFailure { error ->
+                _feedback.tryEmit(error.message ?: "Could not delete exam")
+            }
     }
 
     fun updateDefaultPreferences(prefs: UserPreferences) {
-        viewModelScope.launch {
-            repository.saveDefaultPreferences(prefs)
-                .onFailure { error ->
-                    _feedback.tryEmit(error.message ?: "Could not save defaults")
-                }
-        }
+        repository.saveDefaultPreferences(accountId, prefs)
     }
 
     fun emitFeedback(message: String) {
@@ -257,7 +223,6 @@ class ExamViewModel(
     }
 
     private companion object {
-        const val TAG = "ExamViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }

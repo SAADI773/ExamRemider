@@ -188,10 +188,11 @@ fun HeroCountdownCard(
         null
     }
 
+    val palette = ExamThemeTokens.accentPalette
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF14213D),
-        shadowElevation = 4.dp,
+        color = palette.heroStart,
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -213,8 +214,8 @@ fun HeroCountdownCard(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                Color(0xFF0E1930).copy(alpha = 0.88f),
-                                Color(0xFF14213D).copy(alpha = 0.65f)
+                                palette.heroStart.copy(alpha = 0.90f),
+                                palette.heroEnd.copy(alpha = 0.62f)
                             )
                         )
                     )

@@ -1,8 +1,11 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -17,11 +20,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val LightColors = lightColorScheme(
-    primary = CobaltPrimary,
+private fun buildLightColorScheme(palette: AppAccentPalette): ColorScheme = lightColorScheme(
+    primary = palette.lightPrimary,
     onPrimary = Color.White,
-    primaryContainer = CobaltContainer,
-    onPrimaryContainer = OnCobaltContainer,
+    primaryContainer = palette.lightContainer,
+    onPrimaryContainer = palette.lightOnContainer,
     secondary = TealSecondary,
     onSecondary = Color.White,
     secondaryContainer = TealContainer,
@@ -49,11 +52,11 @@ private val LightColors = lightColorScheme(
     outlineVariant = SubtleOutline
 )
 
-private val DarkColors = darkColorScheme(
-    primary = DarkCobaltPrimary,
-    onPrimary = Color(0xFF0B1F4D),
-    primaryContainer = DarkCobaltContainer,
-    onPrimaryContainer = DarkOnCobaltContainer,
+private fun buildDarkColorScheme(palette: AppAccentPalette): ColorScheme = darkColorScheme(
+    primary = palette.darkPrimary,
+    onPrimary = Color(0xFF0A1429),
+    primaryContainer = palette.darkContainer,
+    onPrimaryContainer = palette.darkOnContainer,
     secondary = DarkTealSecondary,
     onSecondary = Color(0xFF042F2E),
     secondaryContainer = DarkTealContainer,
@@ -73,12 +76,12 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkMutedInk,
     surfaceContainerLowest = DarkCanvas,
-    surfaceContainerLow = Color(0xFF101829),
+    surfaceContainerLow = Color(0xFF0E1728),
     surfaceContainer = DarkSurfaceVariant,
     surfaceContainerHigh = DarkSurfaceHigh,
     surfaceContainerHighest = Color(0xFF2D4063),
     outline = DarkOutline,
-    outlineVariant = Color(0xFF21304C)
+    outlineVariant = DarkSubtleOutline
 )
 
 data class ReminderStageColors(
@@ -115,6 +118,8 @@ private val DarkStageColors = ReminderStageColors(
 )
 
 val LocalReminderStageColors = staticCompositionLocalOf { LightStageColors }
+val LocalAccentPalette = staticCompositionLocalOf { AppAccentPalette.COBALT }
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
@@ -129,14 +134,53 @@ object ExamThemeTokens {
         @Composable
         @ReadOnlyComposable
         get() = LocalReminderStageColors.current
+
+    val accentPalette: AppAccentPalette
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAccentPalette.current
+
+    val isDark: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalIsDarkTheme.current
 }
 
 @Composable
 fun ExamReminderTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    accentPalette: AppAccentPalette = AppAccentPalette.COBALT,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColors else LightColors
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> systemDark
+    }
+
+    val targetScheme = if (darkTheme) {
+        buildDarkColorScheme(accentPalette)
+    } else {
+        buildLightColorScheme(accentPalette)
+    }
+
+    val spec = tween<Color>(durationMillis = 320)
+    val animatedScheme = targetScheme.copy(
+        primary = animateColorAsState(targetScheme.primary, spec, label = "primary").value,
+        onPrimary = animateColorAsState(targetScheme.onPrimary, spec, label = "onPrimary").value,
+        primaryContainer = animateColorAsState(targetScheme.primaryContainer, spec, label = "primaryContainer").value,
+        onPrimaryContainer = animateColorAsState(targetScheme.onPrimaryContainer, spec, label = "onPrimaryContainer").value,
+        background = animateColorAsState(targetScheme.background, spec, label = "background").value,
+        onBackground = animateColorAsState(targetScheme.onBackground, spec, label = "onBackground").value,
+        surface = animateColorAsState(targetScheme.surface, spec, label = "surface").value,
+        onSurface = animateColorAsState(targetScheme.onSurface, spec, label = "onSurface").value,
+        surfaceVariant = animateColorAsState(targetScheme.surfaceVariant, spec, label = "surfaceVariant").value,
+        onSurfaceVariant = animateColorAsState(targetScheme.onSurfaceVariant, spec, label = "onSurfaceVariant").value,
+        outline = animateColorAsState(targetScheme.outline, spec, label = "outline").value,
+        outlineVariant = animateColorAsState(targetScheme.outlineVariant, spec, label = "outlineVariant").value
+    )
+
     val stageColors = if (darkTheme) DarkStageColors else LightStageColors
 
     val view = LocalView.current
@@ -150,9 +194,13 @@ fun ExamReminderTheme(
         }
     }
 
-    CompositionLocalProvider(LocalReminderStageColors provides stageColors) {
+    CompositionLocalProvider(
+        LocalReminderStageColors provides stageColors,
+        LocalAccentPalette provides accentPalette,
+        LocalIsDarkTheme provides darkTheme
+    ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = animatedScheme,
             typography = AppTypography,
             shapes = AppShapes,
             content = content
@@ -165,5 +213,8 @@ fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    ExamReminderTheme(darkTheme = darkTheme, content = content)
+    ExamReminderTheme(
+        themeMode = if (darkTheme) ThemeMode.DARK else ThemeMode.LIGHT,
+        content = content
+    )
 }

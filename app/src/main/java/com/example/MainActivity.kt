@@ -10,8 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,43 +57,41 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.Exam
-import com.example.data.ExamRepository
-import com.example.data.InMemoryDemoExamDataSource
+import com.example.data.LocalAccount
+import com.example.data.LocalExamRepository
+import com.example.data.PageIntroId
 import com.example.data.ReminderStage
 import com.example.reminders.ExamAlarmScheduler
 import com.example.ui.AppDestination
 import com.example.ui.AppTab
 import com.example.ui.ExamViewModel
 import com.example.ui.UiState
-import com.example.ui.auth.AuthScreen
-import com.example.ui.auth.signOut
+import com.example.ui.components.PageIntroOverlay
+import com.example.ui.components.StarterSplashScreen
 import com.example.ui.screens.AddEditExamScreen
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.ExamDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WelcomeScreen
+import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamReminderTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.example.ui.theme.ExamThemeTokens
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
@@ -99,9 +104,20 @@ class MainActivity : ComponentActivity() {
         deepLinkExamId.value = intent?.getStringExtra(ExamAlarmScheduler.EXTRA_EXAM_ID)?.takeIf { it.isNotBlank() }
 
         setContent {
-            ExamReminderTheme {
-                val pendingExamId by deepLinkExamId.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val repository = remember(context) { LocalExamRepository(context.applicationContext) }
+            val themeMode by repository.themeMode.collectAsStateWithLifecycle()
+            val accentPalette by repository.accentPalette.collectAsStateWithLifecycle()
+            val pendingExamId by deepLinkExamId.collectAsStateWithLifecycle()
+
+            ExamReminderTheme(
+                themeMode = themeMode,
+                accentPalette = accentPalette
+            ) {
                 ExamReminderApp(
+                    repository = repository,
+                    themeMode = themeMode,
+                    accentPalette = accentPalette,
                     deepLinkExamId = pendingExamId,
                     onConsumeDeepLink = { deepLinkExamId.value = null }
                 )
@@ -118,97 +134,99 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class RootStage { SPLASH, WELCOME, SHELL }
+
 @Composable
 fun ExamReminderApp(
+    repository: LocalExamRepository,
+    themeMode: ThemeMode,
+    accentPalette: AppAccentPalette,
     deepLinkExamId: String?,
     onConsumeDeepLink: () -> Unit
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var isDemoMode by remember { mutableStateOf(false) }
+    val savedAccounts by repository.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeAccount by repository.activeAccount.collectAsStateWithLifecycle()
+    val seenIntros by repository.seenIntros.collectAsStateWithLifecycle()
+    var showSplash by remember { mutableStateOf(true) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                isDemoMode = false
-            }
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val rootStage = when {
+        showSplash -> RootStage.SPLASH
+        activeAccount == null -> RootStage.WELCOME
+        else -> RootStage.SHELL
     }
 
-    val user = currentUser
-    when {
-        user != null -> {
-            key(user.uid) {
-                AuthenticatedShell(
-                    accountKey = user.uid,
-                    displayName = user.displayName.orEmpty(),
-                    email = user.email.orEmpty(),
-                    isDemoMode = false,
-                    deepLinkExamId = deepLinkExamId,
-                    onConsumeDeepLink = onConsumeDeepLink,
-                    onExitDemo = {}
+    AnimatedContent(
+        targetState = rootStage,
+        transitionSpec = {
+            (fadeIn(tween(360, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(360, easing = FastOutSlowInEasing))) togetherWith
+                (fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 1.03f, animationSpec = tween(260, easing = FastOutSlowInEasing)))
+        },
+        label = "root_stage_transition"
+    ) { stage ->
+        when (stage) {
+            RootStage.SPLASH -> {
+                StarterSplashScreen(onFinished = { showSplash = false })
+            }
+
+            RootStage.WELCOME -> {
+                WelcomeScreen(
+                    savedAccounts = savedAccounts,
+                    onCreateAccount = { name, email, dept ->
+                        repository.createAccount(name, email, dept)
+                    },
+                    onSignInIdentifier = { identifier ->
+                        repository.signInToExistingAccount(identifier)
+                    },
+                    onSelectSavedAccount = { account ->
+                        repository.enterExistingAccount(account)
+                    },
+                    onTryDemo = {
+                        repository.enterDemoAccount()
+                    }
                 )
             }
-        }
 
-        isDemoMode -> {
-            key(InMemoryDemoExamDataSource.DEMO_USER_ID) {
-                AuthenticatedShell(
-                    accountKey = InMemoryDemoExamDataSource.DEMO_USER_ID,
-                    displayName = InMemoryDemoExamDataSource.DEMO_DISPLAY_NAME,
-                    email = InMemoryDemoExamDataSource.DEMO_EMAIL,
-                    isDemoMode = true,
-                    deepLinkExamId = null,
-                    onConsumeDeepLink = {},
-                    onExitDemo = { isDemoMode = false }
-                )
+            RootStage.SHELL -> {
+                val account = activeAccount
+                if (account != null) {
+                    key(account.id) {
+                        AuthenticatedShell(
+                            repository = repository,
+                            account = account,
+                            themeMode = themeMode,
+                            accentPalette = accentPalette,
+                            seenIntros = seenIntros,
+                            deepLinkExamId = if (account.isDemo) null else deepLinkExamId,
+                            onConsumeDeepLink = if (account.isDemo) ({}) else onConsumeDeepLink
+                        )
+                    }
+                }
             }
-        }
-
-        else -> {
-            AuthScreen(
-                onAuthSuccess = {
-                    isDemoMode = false
-                    currentUser = Firebase.auth.currentUser
-                },
-                onTryDemo = { isDemoMode = true }
-            )
         }
     }
 }
 
 @Composable
 private fun AuthenticatedShell(
-    accountKey: String,
-    displayName: String,
-    email: String,
-    isDemoMode: Boolean,
+    repository: LocalExamRepository,
+    account: LocalAccount,
+    themeMode: ThemeMode,
+    accentPalette: AppAccentPalette,
+    seenIntros: Set<String>,
     deepLinkExamId: String?,
-    onConsumeDeepLink: () -> Unit,
-    onExitDemo: () -> Unit
+    onConsumeDeepLink: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val isDarkTheme = ExamThemeTokens.isDark
 
     val viewModel: ExamViewModel = viewModel(
-        key = accountKey,
+        key = account.id,
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
-                val dataSource = if (isDemoMode) {
-                    InMemoryDemoExamDataSource(accountKey)
-                } else {
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    val db = FirebaseFirestore.getInstance(databaseId)
-                    ExamRepository(db)
-                }
-                ExamViewModel(dataSource, accountKey)
+                ExamViewModel(repository, account.id)
             }
         }
     )
@@ -265,18 +283,18 @@ private fun AuthenticatedShell(
         }
     }
 
-    // Automatically request POST_NOTIFICATIONS once on first authenticated launch if missing
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+    // Ask once for notification permission on real local accounts (never interrupt demo preview)
+    LaunchedEffect(account.isDemo) {
+        if (!account.isDemo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    // Keep real AlarmManager alarms synced with Firestore exam list (skip in Demo Mode)
-    LaunchedEffect(examsState, isDemoMode) {
+    // Keep real AlarmManager alarms synced for local student accounts; preview counts only for Demo
+    LaunchedEffect(examsState, account.isDemo) {
         if (examsState is UiState.Success) {
             val exams = (examsState as UiState.Success<List<Exam>>).data
-            armedAlarmCount = if (isDemoMode) {
+            armedAlarmCount = if (account.isDemo) {
                 val now = System.currentTimeMillis()
                 exams.sumOf { it.upcomingReminderCount(now) }
             } else {
@@ -331,233 +349,333 @@ private fun AuthenticatedShell(
 
     val allExams = (examsState as? UiState.Success)?.data.orEmpty()
     val showChrome = destination is AppDestination.Tabs
+    val firstName = account.fullName.trim().substringBefore(" ")
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 600.dp
+    val activeIntro = when (destination) {
+        is AppDestination.Tabs -> when (currentTab) {
+            AppTab.EXAMS -> PageIntroId.HOME
+            AppTab.ALERTS -> PageIntroId.ALERTS
+            AppTab.SETTINGS -> PageIntroId.SETTINGS
+        }
+        is AppDestination.ExamDetail -> PageIntroId.EXAM_DETAIL
+        is AppDestination.AddEditExam -> PageIntroId.ADD_EDIT
+    }
+    val showIntroOverlay = activeIntro.key !in seenIntros
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (isWide && showChrome) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxHeight()
-                ) {
-                    AppTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            icon = { TabIcon(tab, selected) },
-                            label = { Text(tab.label) },
-                            modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
-                        )
-                    }
-                }
-            }
+    val handleSignOut: () -> Unit = {
+        if (!account.isDemo) {
+            ExamAlarmScheduler.cancelAllAlarms(context)
+        }
+        repository.signOut()
+    }
 
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                floatingActionButton = {
-                    if (showChrome && currentTab == AppTab.EXAMS) {
-                        ExtendedFloatingActionButton(
-                            onClick = { destination = AppDestination.AddEditExam(null) },
-                            containerColor = MaterialTheme.colorScheme.onBackground,
-                            contentColor = MaterialTheme.colorScheme.background,
-                            shape = RoundedCornerShape(18.dp),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.add_exam),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            },
-                            modifier = Modifier.testTag("fab_add_exam")
-                        )
-                    }
-                },
-                bottomBar = {
-                    if (!isWide && showChrome) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp
-                        ) {
-                            AppTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = { TabIcon(tab, selected) },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                                )
-                            }
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 600.dp
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isWide && showChrome) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = { TabIcon(tab, selected) },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
+                            )
                         }
                     }
-                },
-                modifier = Modifier.weight(1f)
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    AnimatedContent(
-                        targetState = destination to currentTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "app_navigation"
-                    ) { (dest, tab) ->
-                        when (dest) {
-                            is AppDestination.Tabs -> {
-                                when (tab) {
-                                    AppTab.EXAMS -> HomeScreen(
-                                        examsState = examsState,
-                                        filteredExams = filteredExams,
-                                        searchQuery = searchQuery,
-                                        selectedFilter = selectedFilter,
-                                        nowMillis = nowMillis,
-                                        hasNotificationPermission = hasNotifPermission,
-                                        onRequestNotificationPermission = requestNotificationPermission,
-                                        onSearchQueryChange = viewModel::updateSearchQuery,
-                                        onFilterSelected = viewModel::selectFilter,
-                                        onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
-                                        onAddExamClick = { destination = AppDestination.AddEditExam(null) },
-                                        isDemoMode = isDemoMode,
-                                        onExitDemo = onExitDemo
-                                    )
+                }
 
-                                    AppTab.ALERTS -> AlertsScreen(
-                                        alerts = scheduledAlerts,
-                                        nowMillis = nowMillis,
-                                        hasNotificationPermission = hasNotifPermission,
-                                        canExactAlarm = canExactAlarm,
-                                        onRequestNotificationPermission = requestNotificationPermission,
-                                        onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
-                                        onToggleStage = viewModel::toggleReminderStage,
-                                        onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
-                                        onSendTestAlert = {
-                                            sendTestAlert(
-                                                allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
-                                                ReminderStage.ONE_HOUR
-                                            )
-                                        }
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    floatingActionButton = {
+                        AnimatedVisibility(
+                            visible = showChrome && currentTab == AppTab.EXAMS,
+                            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f),
+                            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f)
+                        ) {
+                            ExtendedFloatingActionButton(
+                                onClick = { destination = AppDestination.AddEditExam(null) },
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                shape = RoundedCornerShape(18.dp),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null
                                     )
-
-                                    AppTab.SETTINGS -> SettingsScreen(
-                                        displayName = displayName,
-                                        email = email,
-                                        isDemoMode = isDemoMode,
-                                        preferences = preferences,
-                                        armedAlarmCount = armedAlarmCount,
-                                        hasNotificationPermission = hasNotifPermission,
-                                        canExactAlarm = canExactAlarm,
-                                        onRequestNotificationPermission = requestNotificationPermission,
-                                        onOpenNotificationSettings = { ExamAlarmScheduler.openNotificationSettings(context) },
-                                        onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
-                                        onPreferencesChange = viewModel::updateDefaultPreferences,
-                                        onSendTestAlert = {
-                                            sendTestAlert(
-                                                allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
-                                                ReminderStage.ONE_DAY
+                                },
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.add_exam),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                },
+                                modifier = Modifier.testTag("fab_add_exam")
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        if (!isWide && showChrome) {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 2.dp
+                            ) {
+                                AppTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = { TabIcon(tab, selected) },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelMedium
                                             )
                                         },
-                                        onRescheduleAll = {
-                                            if (isDemoMode) {
-                                                val now = System.currentTimeMillis()
-                                                armedAlarmCount = allExams.sumOf { it.upcomingReminderCount(now) }
-                                                viewModel.emitFeedback("Previewing $armedAlarmCount demo alerts (sign in for real alarms)")
-                                            } else {
-                                                val count = ExamAlarmScheduler.syncAlarmsForExams(context, allExams)
-                                                armedAlarmCount = count
-                                                viewModel.emitFeedback("Synced $count upcoming device alarms")
-                                            }
-                                        },
-                                        onSignOut = {
-                                            if (isDemoMode) {
-                                                onExitDemo()
-                                            } else {
-                                                signOut(
-                                                    credentialManager = credentialManager,
-                                                    scope = scope,
-                                                    onBeforeSignOut = {
-                                                        ExamAlarmScheduler.cancelAllAlarms(context)
-                                                    }
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                        ),
+                                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        AnimatedContent(
+                            targetState = destination to currentTab,
+                            transitionSpec = {
+                                val (fromDest, fromTab) = initialState
+                                val (toDest, toTab) = targetState
+                                val spec = tween<androidx.compose.ui.unit.IntOffset>(
+                                    durationMillis = 300,
+                                    easing = FastOutSlowInEasing
+                                )
+                                val fadeSpec = tween<Float>(durationMillis = 240)
+                                val scaleSpec = tween<Float>(
+                                    durationMillis = 300,
+                                    easing = FastOutSlowInEasing
+                                )
+
+                                when {
+                                    fromDest is AppDestination.Tabs && toDest !is AppDestination.Tabs -> {
+                                        // Push into Detail or Add/Edit screen
+                                        (slideInHorizontally(spec) { it / 3 } +
+                                            scaleIn(scaleSpec, initialScale = 0.94f) +
+                                            fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(spec) { -it / 5 } +
+                                                scaleOut(scaleSpec, targetScale = 0.96f) +
+                                                fadeOut(fadeSpec))
+                                    }
+
+                                    fromDest !is AppDestination.Tabs && toDest is AppDestination.Tabs -> {
+                                        // Pop back to Tabs
+                                        (slideInHorizontally(spec) { -it / 4 } +
+                                            scaleIn(scaleSpec, initialScale = 0.96f) +
+                                            fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(spec) { it / 3 } +
+                                                scaleOut(scaleSpec, targetScale = 0.94f) +
+                                                fadeOut(fadeSpec))
+                                    }
+
+                                    fromDest is AppDestination.Tabs && toDest is AppDestination.Tabs -> {
+                                        // Directional slide across tabs
+                                        val forward = toTab.ordinal >= fromTab.ordinal
+                                        val dir = if (forward) 1 else -1
+                                        (slideInHorizontally(spec) { dir * (it / 5) } +
+                                            scaleIn(scaleSpec, initialScale = 0.96f) +
+                                            fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(spec) { -dir * (it / 5) } +
+                                                scaleOut(scaleSpec, targetScale = 0.96f) +
+                                                fadeOut(fadeSpec))
+                                    }
+
+                                    else -> {
+                                        // Detail <-> Add/Edit swap
+                                        (slideInHorizontally(spec) { it / 4 } +
+                                            scaleIn(scaleSpec, initialScale = 0.95f) +
+                                            fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(spec) { -it / 4 } +
+                                                scaleOut(scaleSpec, targetScale = 0.95f) +
+                                                fadeOut(fadeSpec))
+                                    }
+                                }
+                            },
+                            label = "app_navigation"
+                        ) { (dest, tab) ->
+                            when (dest) {
+                                is AppDestination.Tabs -> {
+                                    when (tab) {
+                                        AppTab.EXAMS -> HomeScreen(
+                                            examsState = examsState,
+                                            filteredExams = filteredExams,
+                                            searchQuery = searchQuery,
+                                            selectedFilter = selectedFilter,
+                                            nowMillis = nowMillis,
+                                            hasNotificationPermission = hasNotifPermission,
+                                            onRequestNotificationPermission = requestNotificationPermission,
+                                            onSearchQueryChange = viewModel::updateSearchQuery,
+                                            onFilterSelected = viewModel::selectFilter,
+                                            onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
+                                            onAddExamClick = { destination = AppDestination.AddEditExam(null) },
+                                            isDemoMode = account.isDemo,
+                                            onExitDemo = handleSignOut,
+                                            isDarkTheme = isDarkTheme,
+                                            onToggleTheme = {
+                                                repository.setThemeMode(
+                                                    if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
+                                                )
+                                            },
+                                            greetingName = firstName
+                                        )
+
+                                        AppTab.ALERTS -> AlertsScreen(
+                                            alerts = scheduledAlerts,
+                                            nowMillis = nowMillis,
+                                            hasNotificationPermission = hasNotifPermission,
+                                            canExactAlarm = canExactAlarm,
+                                            onRequestNotificationPermission = requestNotificationPermission,
+                                            onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
+                                            onToggleStage = viewModel::toggleReminderStage,
+                                            onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
+                                            onSendTestAlert = {
+                                                sendTestAlert(
+                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                                    ReminderStage.ONE_HOUR
                                                 )
                                             }
-                                        }
-                                    )
-                                }
-                            }
+                                        )
 
-                            is AppDestination.ExamDetail -> {
-                                val exam = allExams.firstOrNull { it.id == dest.examId }
-                                if (exam == null) {
-                                    LaunchedEffect(dest.examId) {
-                                        destination = AppDestination.Tabs
+                                        AppTab.SETTINGS -> SettingsScreen(
+                                            displayName = account.fullName,
+                                            email = account.email,
+                                            isDemoMode = account.isDemo,
+                                            preferences = preferences,
+                                            armedAlarmCount = armedAlarmCount,
+                                            hasNotificationPermission = hasNotifPermission,
+                                            canExactAlarm = canExactAlarm,
+                                            onRequestNotificationPermission = requestNotificationPermission,
+                                            onOpenNotificationSettings = { ExamAlarmScheduler.openNotificationSettings(context) },
+                                            onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
+                                            onPreferencesChange = viewModel::updateDefaultPreferences,
+                                            onSendTestAlert = {
+                                                sendTestAlert(
+                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                                    ReminderStage.ONE_DAY
+                                                )
+                                            },
+                                            onRescheduleAll = {
+                                                if (account.isDemo) {
+                                                    val now = System.currentTimeMillis()
+                                                    armedAlarmCount = allExams.sumOf { it.upcomingReminderCount(now) }
+                                                    viewModel.emitFeedback("Previewing $armedAlarmCount demo alerts (create an account for real alarms)")
+                                                } else {
+                                                    val count = ExamAlarmScheduler.syncAlarmsForExams(context, allExams)
+                                                    armedAlarmCount = count
+                                                    viewModel.emitFeedback("Synced $count upcoming device alarms")
+                                                }
+                                            },
+                                            onSignOut = handleSignOut,
+                                            themeMode = themeMode,
+                                            accentPalette = accentPalette,
+                                            onThemeModeChange = repository::setThemeMode,
+                                            onAccentPaletteChange = repository::setAccentPalette,
+                                            onReplayGuides = {
+                                                repository.resetAllIntros()
+                                                viewModel.emitFeedback("Page guides reset — showing this page's story")
+                                            }
+                                        )
                                     }
-                                } else {
-                                    ExamDetailScreen(
-                                        exam = exam,
-                                        nowMillis = nowMillis,
-                                        onBack = { destination = AppDestination.Tabs },
-                                        onEdit = { destination = AppDestination.AddEditExam(exam.id) },
-                                        onDelete = {
-                                            viewModel.deleteExam(exam.id) {
-                                                destination = AppDestination.Tabs
+                                }
+
+                                is AppDestination.ExamDetail -> {
+                                    val exam = allExams.firstOrNull { it.id == dest.examId }
+                                    if (exam == null) {
+                                        LaunchedEffect(dest.examId) {
+                                            destination = AppDestination.Tabs
+                                        }
+                                    } else {
+                                        ExamDetailScreen(
+                                            exam = exam,
+                                            nowMillis = nowMillis,
+                                            onBack = { destination = AppDestination.Tabs },
+                                            onEdit = { destination = AppDestination.AddEditExam(exam.id) },
+                                            onDelete = {
+                                                viewModel.deleteExam(exam.id) {
+                                                    destination = AppDestination.Tabs
+                                                }
+                                            },
+                                            onToggleCompleted = { done ->
+                                                viewModel.toggleCompleted(exam.id, done)
+                                            },
+                                            onToggleStage = { stage, enabled ->
+                                                viewModel.toggleReminderStage(exam.id, stage, enabled)
+                                            },
+                                            onSendTestNotification = { target, stage ->
+                                                sendTestAlert(target, stage)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                is AppDestination.AddEditExam -> {
+                                    val existing = dest.examId?.let { id -> allExams.firstOrNull { it.id == id } }
+                                    AddEditExamScreen(
+                                        existingExam = existing,
+                                        defaults = preferences,
+                                        isSaving = isSaving,
+                                        onBack = {
+                                            destination = if (existing != null) {
+                                                AppDestination.ExamDetail(existing.id)
+                                            } else {
+                                                AppDestination.Tabs
                                             }
                                         },
-                                        onToggleCompleted = { done ->
-                                            viewModel.toggleCompleted(exam.id, done)
-                                        },
-                                        onToggleStage = { stage, enabled ->
-                                            viewModel.toggleReminderStage(exam.id, stage, enabled)
-                                        },
-                                        onSendTestNotification = { target, stage ->
-                                            sendTestAlert(target, stage)
+                                        onSave = { draft ->
+                                            viewModel.saveExam(draft) { savedId ->
+                                                destination = AppDestination.ExamDetail(savedId)
+                                            }
                                         }
                                     )
                                 }
-                            }
-
-                            is AppDestination.AddEditExam -> {
-                                val existing = dest.examId?.let { id -> allExams.firstOrNull { it.id == id } }
-                                AddEditExamScreen(
-                                    existingExam = existing,
-                                    defaults = preferences,
-                                    isSaving = isSaving,
-                                    onBack = {
-                                        destination = if (existing != null) {
-                                            AppDestination.ExamDetail(existing.id)
-                                        } else {
-                                            AppDestination.Tabs
-                                        }
-                                    },
-                                    onSave = { draft ->
-                                        viewModel.saveExam(draft) { savedId ->
-                                            destination = AppDestination.ExamDetail(savedId)
-                                        }
-                                    }
-                                )
                             }
                         }
                     }
                 }
             }
+        }
+
+        // First-time per-page story & function intro overlay with Skip option
+        AnimatedVisibility(
+            visible = showIntroOverlay,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180))
+        ) {
+            PageIntroOverlay(
+                intro = activeIntro,
+                onGotIt = { repository.markIntroSeen(activeIntro) },
+                onSkipAll = {
+                    repository.skipAllIntros()
+                    viewModel.emitFeedback("Guides skipped — replay anytime from Settings")
+                }
+            )
         }
     }
 }

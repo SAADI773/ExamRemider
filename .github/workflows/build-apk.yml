@@ -59,7 +59,7 @@ jobs:
             echo "Generated temporary CI debug.keystore"
           fi
 
-      - name: Check google-services.json
+      - name: Check optional google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -69,8 +69,7 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret"
           else
-            echo "::error::Missing app/google-services.json! Push app/google-services.json from AI Studio (or add it as a GitHub Actions secret named GOOGLE_SERVICES_JSON) so R.string.default_web_client_id can be generated." >&2
-            exit 1
+            echo "::warning::google-services.json not present (OK for Phase 1 local-first build)."
           fi
 
       - name: Make gradlew executable

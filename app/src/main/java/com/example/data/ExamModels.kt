@@ -1,6 +1,5 @@
 package com.example.data
 
-import androidx.annotation.Keep
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.SubjectBusiness
 import com.example.ui.theme.SubjectCs
@@ -11,10 +10,6 @@ import com.example.ui.theme.SubjectLaw
 import com.example.ui.theme.SubjectMath
 import com.example.ui.theme.SubjectMedical
 import com.example.ui.theme.SubjectScience
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 import java.util.concurrent.TimeUnit
 
 enum class ReminderStage(
@@ -59,13 +54,6 @@ enum class ReminderStage(
     );
 
     fun triggerTimeMillis(examTimeMillis: Long): Long = examTimeMillis - offsetMillis
-
-    fun remainingPhrase(): String = when (this) {
-        THREE_DAYS -> "in 3 days"
-        TWO_DAYS -> "in 2 days"
-        ONE_DAY -> "in 24 hours"
-        ONE_HOUR -> "in 1 hour"
-    }
 }
 
 enum class SubjectCategory(
@@ -89,11 +77,9 @@ enum class SubjectCategory(
     }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class Exam(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val accountId: String = "",
     val title: String = "",
     val courseCode: String = "",
     val subjectKey: String = SubjectCategory.GENERAL.key,
@@ -107,8 +93,8 @@ data class Exam(
     val remind1Day: Boolean = true,
     val remind1Hour: Boolean = true,
     val completed: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
     val subject: SubjectCategory
         get() = SubjectCategory.fromKey(subjectKey)
@@ -133,27 +119,23 @@ data class Exam(
             isStageEnabled(stage) && stage.triggerTimeMillis(examTimeMillis) > nowMillis
         }
     }
-
-    fun nextReminderTriggerMillis(nowMillis: Long): Long? {
-        if (completed || examTimeMillis <= nowMillis) return null
-        return ReminderStage.entries
-            .filter { isStageEnabled(it) }
-            .map { it.triggerTimeMillis(examTimeMillis) }
-            .filter { it > nowMillis }
-            .minOrNull()
-    }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class UserPreferences(
-    val userId: String = "",
+    val accountId: String = "",
     val defaultRemind3Days: Boolean = true,
     val defaultRemind2Days: Boolean = true,
     val defaultRemind1Day: Boolean = true,
-    val defaultRemind1Hour: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val defaultRemind1Hour: Boolean = true
+)
+
+data class LocalAccount(
+    val id: String,
+    val fullName: String,
+    val email: String,
+    val department: String = "",
+    val isDemo: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
 
 data class ScheduledAlertItem(
@@ -163,3 +145,67 @@ data class ScheduledAlertItem(
     val enabled: Boolean,
     val alreadyPassed: Boolean
 )
+
+enum class PageIntroId(
+    val key: String,
+    val chapterLabel: String,
+    val title: String,
+    val story: String,
+    val highlights: List<String>
+) {
+    HOME(
+        key = "intro_home",
+        chapterLabel = "CHAPTER 01 · DASHBOARD",
+        title = "Never miss an exam again",
+        story = "Every big exam feels overwhelming when it sneaks up on you. This home desk keeps your closest exam front and center with a live ticking countdown and your four alert beacons—3 days, 2 days, 1 day, and 1 hour out—so you always know what deserves focus today.",
+        highlights = listOf(
+            "Live countdown card for your next upcoming exam",
+            "Quick Day/Night toggle right in the top bar",
+            "Search, filter by 7 days or Done, and add exams anytime"
+        )
+    ),
+    ALERTS(
+        key = "intro_alerts",
+        chapterLabel = "CHAPTER 02 · ALERT TIMELINE",
+        title = "Four smart nudges, zero panic",
+        story = "Great preparation happens in calm steps: final review at 3 days, practice papers at 2 days, packing essentials at 1 day, and leaving on time at 1 hour. Every single reminder lines up chronologically here so you can inspect, mute, or test alerts in one tap.",
+        highlights = listOf(
+            "Grouped into Next 24 Hours, Next 7 Days & Later",
+            "Toggle any individual 3d, 2d, 1d, or 1h reminder",
+            "Use Test to preview how real device notifications look"
+        )
+    ),
+    EXAM_DETAIL(
+        key = "intro_detail",
+        chapterLabel = "CHAPTER 03 · FOCUS VIEW",
+        title = "Everything for exam day in one place",
+        story = "When exam morning arrives, you shouldn't have to dig through emails for a room number or seat. Open any exam to watch its progress ring, review your study notes, check your room and seat, and fine-tune each reminder switch.",
+        highlights = listOf(
+            "Animated progress arc showing time remaining",
+            "Individual switches with exact ring timestamps",
+            "One-tap Complete, Edit, Delete & Test alert actions"
+        )
+    ),
+    ADD_EDIT(
+        key = "intro_add_edit",
+        chapterLabel = "CHAPTER 04 · SCHEDULER",
+        title = "Plan once, relax for the week",
+        story = "As soon as a syllabus date drops, add it in seconds. We automatically calculate all four reminder moments and show you a live preview of the exact date and time each notification will fire—warning you clearly if a window has already passed.",
+        highlights = listOf(
+            "Pick subject color, date, start time & exam duration",
+            "Add room, seat number, and quick study checklist",
+            "Live trigger-time preview for 3d, 2d, 1d & 1h alerts"
+        )
+    ),
+    SETTINGS(
+        key = "intro_settings",
+        chapterLabel = "CHAPTER 05 · PERSONALIZE",
+        title = "Make your study space feel yours",
+        story = "Late-night revision hits differently than sunny morning study. Switch between Day, Night, and Auto modes, pick one of six curated accent palettes, customize default reminders for new exams, and replay these page guides anytime.",
+        highlights = listOf(
+            "Live Day / Night / Auto theme switcher",
+            "6 hand-picked color themes that tint the entire app",
+            "Local profile controls · Cloud sync arrives in Phase 2"
+        )
+    )
+}

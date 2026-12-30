@@ -97,7 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.example.R
 import com.example.data.Exam
 import com.example.ui.ExamFilter
@@ -105,7 +105,10 @@ import com.example.ui.ExamViewModel
 import com.example.ui.UiState
 import com.example.ui.components.ExamCard
 import com.example.ui.components.ExamDateFormatters
+import com.example.ui.components.ExamWorkloadChartCard
 import com.example.ui.components.HeroCountdownCard
+import com.example.ui.components.ShimmerDashboardSkeleton
+import com.example.ui.components.ZoomableImageDialog
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -160,22 +163,7 @@ fun HomeScreen(
     ) {
         when (examsState) {
             is UiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "Preparing your exam desk…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                ShimmerDashboardSkeleton()
             }
 
             is UiState.Error -> {
@@ -821,6 +809,14 @@ fun HomeScreen(
                                 nowMillis = nowMillis,
                                 selectedDayKey = selectedDayKey,
                                 onSelectDayKey = onSelectDayKey
+                            )
+                        }
+
+                        // Vico Compose M3 7-day exam density bar chart
+                        item(key = "vico_workload_chart") {
+                            ExamWorkloadChartCard(
+                                exams = allExams,
+                                nowMillis = nowMillis
                             )
                         }
 
@@ -1481,6 +1477,7 @@ private fun EmptyExamsView(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            var showEmptyZoom by rememberSaveable { mutableStateOf(false) }
             AsyncImage(
                 model = R.drawable.img_empty_exams_1798524257415,
                 contentDescription = stringResource(R.string.empty_exams_desc),
@@ -1489,9 +1486,18 @@ private fun EmptyExamsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(18.dp)),
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { showEmptyZoom = true },
                 contentScale = ContentScale.Crop
             )
+            if (showEmptyZoom) {
+                ZoomableImageDialog(
+                    model = R.drawable.img_empty_exams_1798524257415,
+                    contentDescription = stringResource(R.string.empty_exams_desc),
+                    caption = "Study Desk Artwork",
+                    onDismiss = { showEmptyZoom = false }
+                )
+            }
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = stringResource(R.string.empty_exams_title),

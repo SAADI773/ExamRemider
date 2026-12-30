@@ -99,12 +99,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.example.R
 import com.example.data.LocalAccount
 import com.example.data.ReminderStage
 import com.example.ui.components.RunningAnimeCatOverlay
 import com.example.ui.components.WelcomeInfinityBackdrop
+import com.example.ui.components.ZoomableImageDialog
 import com.example.ui.theme.ExamThemeTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -139,6 +140,7 @@ fun WelcomeScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSignInDialog by remember { mutableStateOf(false) }
+    var showHeroZoom by remember { mutableStateOf(false) }
     var tickerIndex by remember { mutableIntStateOf(0) }
 
     val highlights = remember {
@@ -408,7 +410,8 @@ fun WelcomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(4f / 3f)
-                                    .clip(RoundedCornerShape(24.dp)),
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .clickable { showHeroZoom = true },
                                 contentScale = ContentScale.Crop
                             )
                             // Continuous diagonal glass shimmer sweep
@@ -735,6 +738,15 @@ fun WelcomeScreen(
             bottomPadding = 4.dp,
             dynamicMessage = "Nya~ Welcome to Exam Reminder! ✨",
             modifier = Modifier.matchParentSize()
+        )
+    }
+
+    if (showHeroZoom) {
+        ZoomableImageDialog(
+            model = R.drawable.img_auth_hero_1798524257585,
+            contentDescription = stringResource(R.string.auth_hero_desc),
+            caption = "Exam Reminder",
+            onDismiss = { showHeroZoom = false }
         )
     }
 

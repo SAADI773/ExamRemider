@@ -6,6 +6,16 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 
 ---
 
+## Screenshots
+
+| Welcome & Infinity Loop | Dashboard & Vico Chart | To-Do & Study Folders |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/welcome.jpg" width="240" alt="Welcome screen preview with infinity backdrop and anime cat" /> | <img src="docs/screenshots/dashboard.jpg" width="240" alt="Dashboard screen preview with hero countdown and Vico 7-day chart" /> | <img src="docs/screenshots/todo_folders.jpg" width="240" alt="To-Do list and Study Folders screen preview" /> |
+
+> *Preview renders illustrating the key flows; replace files inside `docs/screenshots/` with live phone captures anytime.*
+
+---
+
 ## Key Features
 
 - **4-Stage Escalating Reminder Engine (`3d · 2d · 1d · 1h`)**
@@ -37,22 +47,32 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
   - Switches from a bottom `NavigationBar` on phones to a side `NavigationRail` on wide screens/tablets.
   - Edge-to-edge layout (`WindowInsets.safeDrawing`), 48dp minimum touch targets, semantic content descriptions, stream error handling with **Try again**, and `BackHandler` support on secondary screens.
 
+- **To-Do List, Study Folders & AI Assistant (v2 Soon)**
+  - Dedicated **To-Do List** with quick-add bar, detailed task dialog (priority, subject, target date), animated progress bar, filters, and Undo on delete.
+  - Subject-colored **Study Folders** for organizing **Notes**, **Formulas**, validated **Links**, and **Checklists** (with `BackHandler` folder navigation).
+  - **AI Assistant (`v2 Soon`)** sidebar shortcut opening a polished **Upcoming in v2** roadmap popup.
+- **Full-Screen Anime Study Cat (`Mochi`)**
+  - Animated kawaii chibi anime cat that roams across the **entire screen** (top to bottom, left to right, and over the navigation bar), pops up encouraging speech bubbles from her mouth (flipping downward near the top edge), announces your live next exam, and can be toggled on/off anytime in **Settings**.
+
 ---
 
-## Tech Stack & Requirements
+## Tech Stack & Libraries
 
-| Component | Details |
-| :--- | :--- |
-| Language | Kotlin (`2.4.21`) |
-| UI | Jetpack Compose + Material 3 (Compose BOM `2026.06.01`) |
-| Build System | Gradle Kotlin DSL, AGP `9.1.1`, Java 17 (CI) / Java 11 bytecode |
-| Min Android | **Android 7.0** (`minSdk = 24`) |
-| Compile / Target SDK | `37` |
-| Application ID | `com.aistudio.examreminder.kqvrmt` |
-| Image Loading | Coil (`2.7.0`) |
-| Networking / Cloud | OkHttp + **Supabase Auth & PostgREST** (optional, via `BuildConfig` secrets) |
-| Local Storage | `SharedPreferences` + JSON (`LocalExamRepository`, instant offline cache) |
-| Reminders | `AlarmManager`, `NotificationCompat`, `BroadcastReceiver` |
+| Category | Library / Details | Where Used |
+| :--- | :--- | :--- |
+| Language & UI | Kotlin `2.4.21`, Jetpack Compose, Material 3 (BOM `2026.06.01`) | Entire app |
+| **Animations** | **Lottie Compose** (`6.7.1`) | `AiAssistantV2Dialog` pulsing study vector animation (`res/raw/anim_study_pulse.json`) |
+| **Icons** | **Compose Icons · Feather** (`1.1.1`) | Sidebar drawer navigation & Vico chart card headers |
+| **Loading** | **Compose Shimmer** (`1.5.0`) | `ShimmerDashboardSkeleton` matching the Home dashboard during load |
+| **Charts** | **Vico Compose M3** (`3.4.0`) | `ExamWorkloadChartCard` 7-day exam density bar chart on Home |
+| **Images** | **Coil 3** (`3.7.0` + OkHttp network) | `AsyncImage` across Welcome, Home, and Exam cards |
+| **Navigation** | **Navigation Compose** (`2.8.9`) | `NavHost` + `rememberNavController()` for tabs, detail, and add/edit routes |
+| **Dynamic Colors** | **Material Kolor** (`6.1.0`) | `DynamicMaterialTheme` generating animated M3 tonal schemes for all 6 palettes |
+| **Image Zoom** | **Telephoto** (`0.19.0`, Coil 3) | `ZoomableImageDialog` fullscreen pinch-to-zoom on Hero & Empty artwork |
+| Networking / Cloud | OkHttp + **Supabase Auth & PostgREST** (optional, via `BuildConfig`) | Cloud accounts & exam sync |
+| Local Storage | `SharedPreferences` + JSON (`LocalExamRepository`, `StudyWorkspaceRepository`) | Offline-first exams, to-dos & study folders |
+| Reminders | `AlarmManager`, `NotificationCompat`, `BroadcastReceiver` | Real 4-stage alerts & reboot recovery |
+| Build & SDK | Gradle Kotlin DSL, AGP `9.1.1`, `minSdk = 24`, `compileSdk / targetSdk = 37` | `com.aistudio.examreminder.kqvrmt` |
 
 ---
 

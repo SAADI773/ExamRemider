@@ -79,6 +79,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.data.Exam
 import com.example.data.LocalAccount
 import com.example.data.LocalExamRepository
@@ -282,8 +288,34 @@ private fun AuthenticatedShell(
     val syncStatus by repository.syncStatus.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var currentTab by remember { mutableStateOf(AppTab.EXAMS) }
-    var destination by remember { mutableStateOf<AppDestination>(AppDestination.Tabs) }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: "exams"
+
+    val currentTab = when (currentRoute) {
+        "alerts" -> AppTab.ALERTS
+        "todo" -> AppTab.TODO
+        "folders" -> AppTab.FOLDERS
+        "settings" -> AppTab.SETTINGS
+        else -> AppTab.EXAMS
+    }
+    val showChrome = currentRoute in setOf("exams", "alerts", "todo", "folders", "settings")
+
+    val navigateToTab: (AppTab) -> Unit = { tab ->
+        val route = when (tab) {
+            AppTab.EXAMS -> "exams"
+            AppTab.ALERTS -> "alerts"
+            AppTab.TODO -> "todo"
+            AppTab.FOLDERS -> "folders"
+            AppTab.SETTINGS -> "settings"
+        }
+        navController.navigate(route) {
+            popUpTo("exams") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     var armedAlarmCount by remember { mutableIntStateOf(0) }
     var showAiV2Dialog by remember { mutableStateOf(false) }
 
@@ -381,7 +413,7 @@ private fun AuthenticatedShell(
         val id = deepLinkExamId ?: return@LaunchedEffect
         val list = (examsState as? UiState.Success)?.data ?: return@LaunchedEffect
         if (list.any { it.id == id }) {
-            destination = AppDestination.ExamDetail(id)
+            navController.navigate("exam_detail/$id")
             onConsumeDeepLink()
         }
     }
@@ -421,22 +453,16 @@ private fun AuthenticatedShell(
     }
 
     val allExams = (examsState as? UiState.Success)?.data.orEmpty()
-    val showChrome = destination is AppDestination.Tabs
     val firstName = account.fullName.trim().substringBefore(" ")
 
-    val activeIntro = when (destination) {
-        is AppDestination.Tabs -> when (currentTab) {
-            AppTab.EXAMS -> PageIntroId.HOME
-            AppTab.ALERTS -> PageIntroId.ALERTS
-            AppTab.TODO -> PageIntroId.HOME
-            AppTab.FOLDERS -> PageIntroId.HOME
-            AppTab.SETTINGS -> PageIntroId.SETTINGS
-        }
-        is AppDestination.ExamDetail -> PageIntroId.EXAM_DETAIL
-        is AppDestination.AddEditExam -> PageIntroId.ADD_EDIT
+    val activeIntro = when {
+        currentRoute.startsWith("exam_detail") -> PageIntroId.EXAM_DETAIL
+        currentRoute.startsWith("add_edit") -> PageIntroId.ADD_EDIT
+        currentTab == AppTab.ALERTS -> PageIntroId.ALERTS
+        currentTab == AppTab.SETTINGS -> PageIntroId.SETTINGS
+        else -> PageIntroId.HOME
     }
-    val showIntroOverlay = (currentTab == AppTab.EXAMS || currentTab == AppTab.ALERTS || currentTab == AppTab.SETTINGS || destination !is AppDestination.Tabs) &&
-        activeIntro.key !in seenIntros
+    val showIntroOverlay = currentRoute != "todo" && currentRoute != "folders" && activeIntro.key !in seenIntros
 
     val upcomingForDrawer = remember(allExams, nowMillis / 60_000L) {
         allExams.filter {
@@ -464,16 +490,15 @@ private fun AuthenticatedShell(
                 onClose = { scope.launch { drawerState.close() } },
                 onSelectExam = { examId ->
                     scope.launch { drawerState.close() }
-                    destination = AppDestination.ExamDetail(examId)
+                    navController.navigate("exam_detail/$examId")
                 },
                 onAddExamClick = {
                     scope.launch { drawerState.close() }
-                    destination = AppDestination.AddEditExam(null)
+                    navController.navigate("add_edit")
                 },
                 onSelectTab = { tab ->
                     scope.launch { drawerState.close() }
-                    destination = AppDestination.Tabs
-                    currentTab = tab
+                    navigateToTab(tab)
                 },
                 onOpenAiAssistantV2 = {
                     scope.launch { drawerState.close() }
@@ -498,7 +523,7 @@ private fun AuthenticatedShell(
                                 val selected = currentTab == tab
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { currentTab = tab },
+                                    onClick = { navigateToTab(tab) },
                                     icon = { TabIcon(tab, selected) },
                                     label = { Text(tab.label) },
                                     modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
@@ -521,7 +546,7 @@ private fun AuthenticatedShell(
                                     val selected = currentTab == tab
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = { currentTab = tab },
+                                        onClick = { navigateToTab(tab) },
                                         icon = { TabIcon(tab, selected) },
                                         label = {
                                             Text(
@@ -547,335 +572,296 @@ private fun AuthenticatedShell(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        AnimatedContent(
-                            targetState = destination to currentTab,
-                            transitionSpec = {
-                                val (fromDest, fromTab) = initialState
-                                val (toDest, toTab) = targetState
-                                val spec = tween<androidx.compose.ui.unit.IntOffset>(
-                                    durationMillis = 300,
-                                    easing = FastOutSlowInEasing
-                                )
-                                val fadeSpec = tween<Float>(durationMillis = 240)
-                                val scaleSpec = tween<Float>(
-                                    durationMillis = 300,
-                                    easing = FastOutSlowInEasing
-                                )
-
-                                when {
-                                    fromDest is AppDestination.Tabs && toDest !is AppDestination.Tabs -> {
-                                        // Push into Detail or Add/Edit screen
-                                        (slideInHorizontally(spec) { it / 3 } +
-                                            scaleIn(scaleSpec, initialScale = 0.94f) +
-                                            fadeIn(fadeSpec)) togetherWith
-                                            (slideOutHorizontally(spec) { -it / 5 } +
-                                                scaleOut(scaleSpec, targetScale = 0.96f) +
-                                                fadeOut(fadeSpec))
-                                    }
-
-                                    fromDest !is AppDestination.Tabs && toDest is AppDestination.Tabs -> {
-                                        // Pop back to Tabs
-                                        (slideInHorizontally(spec) { -it / 4 } +
-                                            scaleIn(scaleSpec, initialScale = 0.96f) +
-                                            fadeIn(fadeSpec)) togetherWith
-                                            (slideOutHorizontally(spec) { it / 3 } +
-                                                scaleOut(scaleSpec, targetScale = 0.94f) +
-                                                fadeOut(fadeSpec))
-                                    }
-
-                                    fromDest is AppDestination.Tabs && toDest is AppDestination.Tabs -> {
-                                        // Directional slide across tabs
-                                        val forward = toTab.ordinal >= fromTab.ordinal
-                                        val dir = if (forward) 1 else -1
-                                        (slideInHorizontally(spec) { dir * (it / 5) } +
-                                            scaleIn(scaleSpec, initialScale = 0.96f) +
-                                            fadeIn(fadeSpec)) togetherWith
-                                            (slideOutHorizontally(spec) { -dir * (it / 5) } +
-                                                scaleOut(scaleSpec, targetScale = 0.96f) +
-                                                fadeOut(fadeSpec))
-                                    }
-
-                                    else -> {
-                                        // Detail <-> Add/Edit swap
-                                        (slideInHorizontally(spec) { it / 4 } +
-                                            scaleIn(scaleSpec, initialScale = 0.95f) +
-                                            fadeIn(fadeSpec)) togetherWith
-                                            (slideOutHorizontally(spec) { -it / 4 } +
-                                                scaleOut(scaleSpec, targetScale = 0.95f) +
-                                                fadeOut(fadeSpec))
-                                    }
-                                }
-                            },
-                            label = "app_navigation"
-                        ) { (dest, tab) ->
-                            when (dest) {
-                                is AppDestination.Tabs -> {
-                                    when (tab) {
-                                        AppTab.EXAMS -> HomeScreen(
-                                            examsState = examsState,
-                                            filteredExams = filteredExams,
-                                            searchQuery = searchQuery,
-                                            selectedFilter = selectedFilter,
-                                            nowMillis = nowMillis,
-                                            hasNotificationPermission = hasNotifPermission,
-                                            onRequestNotificationPermission = requestNotificationPermission,
-                                            onSearchQueryChange = viewModel::updateSearchQuery,
-                                            onFilterSelected = viewModel::selectFilter,
-                                            onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
-                                            onAddExamClick = { destination = AppDestination.AddEditExam(null) },
-                                            isDemoMode = account.isDemo,
-                                            onExitDemo = handleSignOut,
-                                            isDarkTheme = isDarkTheme,
-                                            onToggleTheme = {
-                                                repository.setThemeMode(
-                                                    if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
-                                                )
-                                            },
-                                            greetingName = firstName,
-                                            onOpenAlerts = { currentTab = AppTab.ALERTS },
-                                            onSendTestAlert = {
-                                                sendTestAlert(
-                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
-                                                    ReminderStage.ONE_HOUR
-                                                )
-                                            },
-                                            onReplayGuides = {
-                                                repository.resetAllIntros()
-                                            },
-                                            onToggleExamCompleted = { examId, done ->
-                                                viewModel.toggleCompleted(examId, done)
-                                            },
-                                            onDeleteExam = { examId ->
-                                                val removed = allExams.firstOrNull { it.id == examId }
-                                                viewModel.deleteExam(
-                                                    examId = examId,
-                                                    emitRemovedFeedback = removed == null
-                                                ) {
-                                                    if (removed != null) {
-                                                        scope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            val res = snackbarHostState.showSnackbar(
-                                                                message = "Removed \"${removed.title}\"",
-                                                                actionLabel = "Undo",
-                                                                duration = SnackbarDuration.Short
-                                                            )
-                                                            if (res == SnackbarResult.ActionPerformed) {
-                                                                viewModel.restoreExam(removed)
-                                                            }
-                                                        }
+                        NavHost(
+                            navController = navController,
+                            startDestination = "exams",
+                            enterTransition = { fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.96f) },
+                            exitTransition = { fadeOut(tween(180)) },
+                            popEnterTransition = { fadeIn(tween(220)) },
+                            popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.96f) }
+                        ) {
+                            composable("exams") {
+                                HomeScreen(
+                                    examsState = examsState,
+                                    filteredExams = filteredExams,
+                                    searchQuery = searchQuery,
+                                    selectedFilter = selectedFilter,
+                                    nowMillis = nowMillis,
+                                    hasNotificationPermission = hasNotifPermission,
+                                    onRequestNotificationPermission = requestNotificationPermission,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onFilterSelected = viewModel::selectFilter,
+                                    onExamClick = { id -> navController.navigate("exam_detail/$id") },
+                                    onAddExamClick = { navController.navigate("add_edit") },
+                                    isDemoMode = account.isDemo,
+                                    onExitDemo = handleSignOut,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = {
+                                        repository.setThemeMode(
+                                            if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
+                                        )
+                                    },
+                                    greetingName = firstName,
+                                    onOpenAlerts = { navigateToTab(AppTab.ALERTS) },
+                                    onSendTestAlert = {
+                                        sendTestAlert(
+                                            allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                            ReminderStage.ONE_HOUR
+                                        )
+                                    },
+                                    onReplayGuides = {
+                                        repository.resetAllIntros()
+                                    },
+                                    onToggleExamCompleted = { examId, done ->
+                                        viewModel.toggleCompleted(examId, done)
+                                    },
+                                    onDeleteExam = { examId ->
+                                        val removed = allExams.firstOrNull { it.id == examId }
+                                        viewModel.deleteExam(
+                                            examId = examId,
+                                            emitRemovedFeedback = removed == null
+                                        ) {
+                                            if (removed != null) {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val res = snackbarHostState.showSnackbar(
+                                                        message = "Removed \"${removed.title}\"",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (res == SnackbarResult.ActionPerformed) {
+                                                        viewModel.restoreExam(removed)
                                                     }
                                                 }
-                                            },
-                                            selectedDayKey = selectedDayKey,
-                                            onSelectDayKey = viewModel::selectDayKey,
-                                            onClearAllFilters = viewModel::clearAllFilters,
-                                            onRetryLoad = viewModel::retryLoad,
-                                            onRestoreDemoData = viewModel::restoreDemoExams,
-                                            onOpenSidebar = { scope.launch { drawerState.open() } },
-                                            accountEmail = account.email,
-                                            isCloudBacked = account.isCloudBacked,
-                                            onOpenSettings = { currentTab = AppTab.SETTINGS }
-                                        )
-
-                                        AppTab.ALERTS -> AlertsScreen(
-                                            alerts = scheduledAlerts,
-                                            nowMillis = nowMillis,
-                                            hasNotificationPermission = hasNotifPermission,
-                                            canExactAlarm = canExactAlarm,
-                                            onRequestNotificationPermission = requestNotificationPermission,
-                                            onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
-                                            onToggleStage = viewModel::toggleReminderStage,
-                                            onExamClick = { id -> destination = AppDestination.ExamDetail(id) },
-                                            onSendTestAlert = {
-                                                sendTestAlert(
-                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
-                                                    ReminderStage.ONE_HOUR
-                                                )
                                             }
-                                        )
-
-                                        AppTab.TODO -> TodoScreen(
-                                            todos = todos,
-                                            onAddTodo = { draft ->
-                                                workspaceRepository.addTodo(account.id, draft)
-                                                    .onSuccess { viewModel.emitFeedback("Task added to your To-Do list") }
-                                            },
-                                            onToggleTodo = { id, done ->
-                                                workspaceRepository.toggleTodo(account.id, id, done)
-                                            },
-                                            onDeleteTodo = { id ->
-                                                val removed = workspaceRepository.deleteTodo(account.id, id)
-                                                if (removed != null) {
-                                                    scope.launch {
-                                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                                        val res = snackbarHostState.showSnackbar(
-                                                            message = "Deleted \"${removed.title}\"",
-                                                            actionLabel = "Undo",
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                        if (res == SnackbarResult.ActionPerformed) {
-                                                            workspaceRepository.restoreTodo(account.id, removed)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onClearCompleted = {
-                                                workspaceRepository.clearCompletedTodos(account.id)
-                                                viewModel.emitFeedback("Completed tasks cleared")
-                                            },
-                                            onOpenSidebar = { scope.launch { drawerState.open() } }
-                                        )
-
-                                        AppTab.FOLDERS -> StudyMaterialsScreen(
-                                            folders = folders,
-                                            materials = materials,
-                                            onCreateFolder = { name, desc, subjectKey ->
-                                                workspaceRepository.createFolder(account.id, name, desc, subjectKey)
-                                                    .onSuccess { viewModel.emitFeedback("Folder \"$name\" created") }
-                                            },
-                                            onDeleteFolder = { folderId ->
-                                                workspaceRepository.deleteFolder(account.id, folderId)
-                                                viewModel.emitFeedback("Folder deleted")
-                                            },
-                                            onAddMaterial = { draft ->
-                                                workspaceRepository.addMaterial(account.id, draft)
-                                                    .onSuccess { viewModel.emitFeedback("Material saved to folder") }
-                                            },
-                                            onToggleMaterialDone = { id, done ->
-                                                workspaceRepository.toggleMaterialDone(account.id, id, done)
-                                            },
-                                            onDeleteMaterial = { id ->
-                                                workspaceRepository.deleteMaterial(account.id, id)
-                                                viewModel.emitFeedback("Material removed")
-                                            },
-                                            onOpenSidebar = { scope.launch { drawerState.open() } },
-                                            onFeedback = viewModel::emitFeedback
-                                        )
-
-                                        AppTab.SETTINGS -> SettingsScreen(
-                                            displayName = account.fullName,
-                                            email = account.email,
-                                            isDemoMode = account.isDemo,
-                                            preferences = preferences,
-                                            armedAlarmCount = armedAlarmCount,
-                                            hasNotificationPermission = hasNotifPermission,
-                                            canExactAlarm = canExactAlarm,
-                                            onRequestNotificationPermission = requestNotificationPermission,
-                                            onOpenNotificationSettings = { ExamAlarmScheduler.openNotificationSettings(context) },
-                                            onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
-                                            onPreferencesChange = viewModel::updateDefaultPreferences,
-                                            onSendTestAlert = {
-                                                sendTestAlert(
-                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
-                                                    ReminderStage.ONE_DAY
-                                                )
-                                            },
-                                            onRescheduleAll = {
-                                                if (account.isDemo) {
-                                                    val now = System.currentTimeMillis()
-                                                    armedAlarmCount = allExams.sumOf { it.upcomingReminderCount(now) }
-                                                    viewModel.emitFeedback("Previewing $armedAlarmCount demo alerts (create an account for real alarms)")
-                                                } else {
-                                                    val count = ExamAlarmScheduler.syncAlarmsForExams(context, allExams)
-                                                    armedAlarmCount = count
-                                                    viewModel.emitFeedback("Synced $count upcoming device alarms")
-                                                }
-                                            },
-                                            onSignOut = handleSignOut,
-                                            themeMode = themeMode,
-                                            accentPalette = accentPalette,
-                                            onThemeModeChange = repository::setThemeMode,
-                                            onAccentPaletteChange = repository::setAccentPalette,
-                                            onReplayGuides = {
-                                                repository.resetAllIntros()
-                                                viewModel.emitFeedback("Page guides reset — showing this page's story")
-                                            },
-                                            isCloudBacked = account.isCloudBacked,
-                                            isSupabaseConfigured = repository.isSupabaseConfigured,
-                                            syncStatus = syncStatus,
-                                            onSyncNow = {
-                                                scope.launch {
-                                                    repository.syncWithSupabase()
-                                                        .onSuccess { count ->
-                                                            viewModel.emitFeedback("Synced $count exams with Supabase")
-                                                        }
-                                                        .onFailure { err ->
-                                                            viewModel.emitFeedback(err.message ?: "Supabase sync failed")
-                                                        }
-                                                }
-                                            },
-                                            onTestSupabaseConnection = {
-                                                scope.launch {
-                                                    repository.checkSupabaseConnection()
-                                                        .onSuccess { msg -> viewModel.emitFeedback(msg) }
-                                                        .onFailure { err ->
-                                                            viewModel.emitFeedback(err.message ?: "Unable to reach Supabase")
-                                                        }
-                                                }
-                                            },
-                                            catCompanionEnabled = catCompanionEnabled,
-                                            onCatCompanionEnabledChange = { enabled ->
-                                                repository.setCatCompanionEnabled(enabled)
-                                                viewModel.emitFeedback(
-                                                    if (enabled) "Mochi the study cat is back! 🐾"
-                                                    else "Study cat turned off. Enable anytime in Settings."
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-
-                                is AppDestination.ExamDetail -> {
-                                    val exam = allExams.firstOrNull { it.id == dest.examId }
-                                    if (exam == null) {
-                                        LaunchedEffect(dest.examId) {
-                                            destination = AppDestination.Tabs
                                         }
-                                    } else {
-                                        ExamDetailScreen(
-                                            exam = exam,
-                                            nowMillis = nowMillis,
-                                            onBack = { destination = AppDestination.Tabs },
-                                            onEdit = { destination = AppDestination.AddEditExam(exam.id) },
-                                            onDelete = {
-                                                viewModel.deleteExam(exam.id) {
-                                                    destination = AppDestination.Tabs
-                                                }
-                                            },
-                                            onToggleCompleted = { done ->
-                                                viewModel.toggleCompleted(exam.id, done)
-                                            },
-                                            onToggleStage = { stage, enabled ->
-                                                viewModel.toggleReminderStage(exam.id, stage, enabled)
-                                            },
-                                            onSendTestNotification = { target, stage ->
-                                                sendTestAlert(target, stage)
-                                            }
+                                    },
+                                    selectedDayKey = selectedDayKey,
+                                    onSelectDayKey = viewModel::selectDayKey,
+                                    onClearAllFilters = viewModel::clearAllFilters,
+                                    onRetryLoad = viewModel::retryLoad,
+                                    onRestoreDemoData = viewModel::restoreDemoExams,
+                                    onOpenSidebar = { scope.launch { drawerState.open() } },
+                                    accountEmail = account.email,
+                                    isCloudBacked = account.isCloudBacked,
+                                    onOpenSettings = { navigateToTab(AppTab.SETTINGS) }
+                                )
+                            }
+
+                            composable("alerts") {
+                                AlertsScreen(
+                                    alerts = scheduledAlerts,
+                                    nowMillis = nowMillis,
+                                    hasNotificationPermission = hasNotifPermission,
+                                    canExactAlarm = canExactAlarm,
+                                    onRequestNotificationPermission = requestNotificationPermission,
+                                    onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
+                                    onToggleStage = viewModel::toggleReminderStage,
+                                    onExamClick = { id -> navController.navigate("exam_detail/$id") },
+                                    onSendTestAlert = {
+                                        sendTestAlert(
+                                            allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                            ReminderStage.ONE_HOUR
                                         )
                                     }
-                                }
+                                )
+                            }
 
-                                is AppDestination.AddEditExam -> {
-                                    val existing = dest.examId?.let { id -> allExams.firstOrNull { it.id == id } }
-                                    AddEditExamScreen(
-                                        existingExam = existing,
-                                        defaults = preferences,
-                                        isSaving = isSaving,
-                                        onBack = {
-                                            destination = if (existing != null) {
-                                                AppDestination.ExamDetail(existing.id)
-                                            } else {
-                                                AppDestination.Tabs
+                            composable("todo") {
+                                TodoScreen(
+                                    todos = todos,
+                                    onAddTodo = { draft ->
+                                        workspaceRepository.addTodo(account.id, draft)
+                                            .onSuccess { viewModel.emitFeedback("Task added to your To-Do list") }
+                                    },
+                                    onToggleTodo = { id, done ->
+                                        workspaceRepository.toggleTodo(account.id, id, done)
+                                    },
+                                    onDeleteTodo = { id ->
+                                        val removed = workspaceRepository.deleteTodo(account.id, id)
+                                        if (removed != null) {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "Deleted \"${removed.title}\"",
+                                                    actionLabel = "Undo",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    workspaceRepository.restoreTodo(account.id, removed)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onClearCompleted = {
+                                        workspaceRepository.clearCompletedTodos(account.id)
+                                        viewModel.emitFeedback("Completed tasks cleared")
+                                    },
+                                    onOpenSidebar = { scope.launch { drawerState.open() } }
+                                )
+                            }
+
+                            composable("folders") {
+                                StudyMaterialsScreen(
+                                    folders = folders,
+                                    materials = materials,
+                                    onCreateFolder = { name, desc, subjectKey ->
+                                        workspaceRepository.createFolder(account.id, name, desc, subjectKey)
+                                            .onSuccess { viewModel.emitFeedback("Folder \"$name\" created") }
+                                    },
+                                    onDeleteFolder = { folderId ->
+                                        workspaceRepository.deleteFolder(account.id, folderId)
+                                        viewModel.emitFeedback("Folder deleted")
+                                    },
+                                    onAddMaterial = { draft ->
+                                        workspaceRepository.addMaterial(account.id, draft)
+                                            .onSuccess { viewModel.emitFeedback("Material saved to folder") }
+                                    },
+                                    onToggleMaterialDone = { id, done ->
+                                        workspaceRepository.toggleMaterialDone(account.id, id, done)
+                                    },
+                                    onDeleteMaterial = { id ->
+                                        workspaceRepository.deleteMaterial(account.id, id)
+                                        viewModel.emitFeedback("Material removed")
+                                    },
+                                    onOpenSidebar = { scope.launch { drawerState.open() } },
+                                    onFeedback = viewModel::emitFeedback
+                                )
+                            }
+
+                            composable("settings") {
+                                SettingsScreen(
+                                    displayName = account.fullName,
+                                    email = account.email,
+                                    isDemoMode = account.isDemo,
+                                    preferences = preferences,
+                                    armedAlarmCount = armedAlarmCount,
+                                    hasNotificationPermission = hasNotifPermission,
+                                    canExactAlarm = canExactAlarm,
+                                    onRequestNotificationPermission = requestNotificationPermission,
+                                    onOpenNotificationSettings = { ExamAlarmScheduler.openNotificationSettings(context) },
+                                    onOpenExactAlarmSettings = { ExamAlarmScheduler.openExactAlarmSettings(context) },
+                                    onPreferencesChange = viewModel::updateDefaultPreferences,
+                                    onSendTestAlert = {
+                                        sendTestAlert(
+                                            allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                            ReminderStage.ONE_DAY
+                                        )
+                                    },
+                                    onRescheduleAll = {
+                                        if (account.isDemo) {
+                                            val now = System.currentTimeMillis()
+                                            armedAlarmCount = allExams.sumOf { it.upcomingReminderCount(now) }
+                                            viewModel.emitFeedback("Previewing $armedAlarmCount demo alerts (create an account for real alarms)")
+                                        } else {
+                                            val count = ExamAlarmScheduler.syncAlarmsForExams(context, allExams)
+                                            armedAlarmCount = count
+                                            viewModel.emitFeedback("Synced $count upcoming device alarms")
+                                        }
+                                    },
+                                    onSignOut = handleSignOut,
+                                    themeMode = themeMode,
+                                    accentPalette = accentPalette,
+                                    onThemeModeChange = repository::setThemeMode,
+                                    onAccentPaletteChange = repository::setAccentPalette,
+                                    onReplayGuides = {
+                                        repository.resetAllIntros()
+                                        viewModel.emitFeedback("Page guides reset — showing this page's story")
+                                    },
+                                    isCloudBacked = account.isCloudBacked,
+                                    isSupabaseConfigured = repository.isSupabaseConfigured,
+                                    syncStatus = syncStatus,
+                                    onSyncNow = {
+                                        scope.launch {
+                                            repository.syncWithSupabase()
+                                                .onSuccess { count ->
+                                                    viewModel.emitFeedback("Synced $count exams with Supabase")
+                                                }
+                                                .onFailure { err ->
+                                                    viewModel.emitFeedback(err.message ?: "Supabase sync failed")
+                                                }
+                                        }
+                                    },
+                                    onTestSupabaseConnection = {
+                                        scope.launch {
+                                            repository.checkSupabaseConnection()
+                                                .onSuccess { msg -> viewModel.emitFeedback(msg) }
+                                                .onFailure { err ->
+                                                    viewModel.emitFeedback(err.message ?: "Unable to reach Supabase")
+                                                }
+                                        }
+                                    },
+                                    catCompanionEnabled = catCompanionEnabled,
+                                    onCatCompanionEnabledChange = { enabled ->
+                                        repository.setCatCompanionEnabled(enabled)
+                                        viewModel.emitFeedback(
+                                            if (enabled) "Mochi the study cat is back! 🐾"
+                                            else "Study cat turned off. Enable anytime in Settings."
+                                        )
+                                    }
+                                )
+                            }
+
+                            composable(
+                                route = "exam_detail/{examId}",
+                                arguments = listOf(navArgument("examId") { type = NavType.StringType })
+                            ) { entry ->
+                                val examId = entry.arguments?.getString("examId").orEmpty()
+                                val exam = allExams.firstOrNull { it.id == examId }
+                                if (exam == null) {
+                                    LaunchedEffect(examId) {
+                                        navController.popBackStack("exams", inclusive = false)
+                                    }
+                                } else {
+                                    ExamDetailScreen(
+                                        exam = exam,
+                                        nowMillis = nowMillis,
+                                        onBack = { navController.popBackStack() },
+                                        onEdit = { navController.navigate("add_edit?examId=${exam.id}") },
+                                        onDelete = {
+                                            viewModel.deleteExam(exam.id) {
+                                                navController.popBackStack("exams", inclusive = false)
                                             }
                                         },
-                                        onSave = { draft ->
-                                            viewModel.saveExam(draft) { _ ->
-                                                currentTab = AppTab.EXAMS
-                                                destination = AppDestination.Tabs
-                                            }
+                                        onToggleCompleted = { done ->
+                                            viewModel.toggleCompleted(exam.id, done)
+                                        },
+                                        onToggleStage = { stage, enabled ->
+                                            viewModel.toggleReminderStage(exam.id, stage, enabled)
+                                        },
+                                        onSendTestNotification = { target, stage ->
+                                            sendTestAlert(target, stage)
                                         }
                                     )
                                 }
+                            }
+
+                            composable(
+                                route = "add_edit?examId={examId}",
+                                arguments = listOf(
+                                    navArgument("examId") {
+                                        type = NavType.StringType
+                                        nullable = true
+                                        defaultValue = null
+                                    }
+                                )
+                            ) { entry ->
+                                val examId = entry.arguments?.getString("examId")
+                                val existing = examId?.let { id -> allExams.firstOrNull { it.id == id } }
+                                AddEditExamScreen(
+                                    existingExam = existing,
+                                    defaults = preferences,
+                                    isSaving = isSaving,
+                                    onBack = { navController.popBackStack() },
+                                    onSave = { draft ->
+                                        viewModel.saveExam(draft) { _ ->
+                                            navController.navigate("exams") {
+                                                popUpTo("exams") { inclusive = false }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         }
 
@@ -902,7 +888,7 @@ private fun AuthenticatedShell(
                 }
             }
             RunningAnimeCatOverlay(
-                enabled = catCompanionEnabled && !showIntroOverlay && destination !is AppDestination.AddEditExam && !showAiV2Dialog,
+                enabled = catCompanionEnabled && !showIntroOverlay && !currentRoute.startsWith("add_edit") && !showAiV2Dialog,
                 bottomPadding = 4.dp,
                 dynamicMessage = dynamicCatMessage,
                 modifier = Modifier

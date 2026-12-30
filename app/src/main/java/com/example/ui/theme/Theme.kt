@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.materialkolor.PaletteStyle
+import com.materialkolor.material3.DynamicMaterialTheme
 
 private fun buildLightColorScheme(palette: AppAccentPalette): ColorScheme = lightColorScheme(
     primary = palette.lightPrimary,
@@ -159,28 +161,6 @@ fun ExamReminderTheme(
         ThemeMode.SYSTEM -> systemDark
     }
 
-    val targetScheme = if (darkTheme) {
-        buildDarkColorScheme(accentPalette)
-    } else {
-        buildLightColorScheme(accentPalette)
-    }
-
-    val spec = tween<Color>(durationMillis = 320)
-    val animatedScheme = targetScheme.copy(
-        primary = animateColorAsState(targetScheme.primary, spec, label = "primary").value,
-        onPrimary = animateColorAsState(targetScheme.onPrimary, spec, label = "onPrimary").value,
-        primaryContainer = animateColorAsState(targetScheme.primaryContainer, spec, label = "primaryContainer").value,
-        onPrimaryContainer = animateColorAsState(targetScheme.onPrimaryContainer, spec, label = "onPrimaryContainer").value,
-        background = animateColorAsState(targetScheme.background, spec, label = "background").value,
-        onBackground = animateColorAsState(targetScheme.onBackground, spec, label = "onBackground").value,
-        surface = animateColorAsState(targetScheme.surface, spec, label = "surface").value,
-        onSurface = animateColorAsState(targetScheme.onSurface, spec, label = "onSurface").value,
-        surfaceVariant = animateColorAsState(targetScheme.surfaceVariant, spec, label = "surfaceVariant").value,
-        onSurfaceVariant = animateColorAsState(targetScheme.onSurfaceVariant, spec, label = "onSurfaceVariant").value,
-        outline = animateColorAsState(targetScheme.outline, spec, label = "outline").value,
-        outlineVariant = animateColorAsState(targetScheme.outlineVariant, spec, label = "outlineVariant").value
-    )
-
     val stageColors = if (darkTheme) DarkStageColors else LightStageColors
 
     val view = LocalView.current
@@ -199,10 +179,13 @@ fun ExamReminderTheme(
         LocalAccentPalette provides accentPalette,
         LocalIsDarkTheme provides darkTheme
     ) {
-        MaterialTheme(
-            colorScheme = animatedScheme,
-            typography = AppTypography,
+        DynamicMaterialTheme(
+            seedColor = accentPalette.lightPrimary,
+            isDark = darkTheme,
+            style = PaletteStyle.TonalSpot,
+            animate = true,
             shapes = AppShapes,
+            typography = AppTypography,
             content = content
         )
     }

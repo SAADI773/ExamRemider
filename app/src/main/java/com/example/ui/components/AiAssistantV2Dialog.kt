@@ -48,6 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
+import com.example.R
 import com.example.ui.theme.ExamThemeTokens
 
 /**
@@ -120,10 +125,13 @@ fun AiAssistantV2Dialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            val lottieComposition by rememberLottieComposition(
+                                LottieCompositionSpec.RawRes(R.raw.anim_study_pulse)
+                            )
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(50.dp)
+                                    .size(56.dp)
                                     .graphicsLayer {
                                         scaleX = pulse
                                         scaleY = pulse
@@ -131,11 +139,10 @@ fun AiAssistantV2Dialog(
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color.White.copy(alpha = 0.22f))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
+                                LottieAnimation(
+                                    composition = lottieComposition,
+                                    iterations = LottieConstants.IterateForever,
+                                    modifier = Modifier.size(50.dp)
                                 )
                             }
                             Column {

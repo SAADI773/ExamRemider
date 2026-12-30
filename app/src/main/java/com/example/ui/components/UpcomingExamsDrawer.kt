@@ -48,6 +48,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.Exam
 import com.example.ui.AppTab
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.Bell
+import compose.icons.feathericons.CheckSquare
+import compose.icons.feathericons.Folder
+import compose.icons.feathericons.Grid
+import compose.icons.feathericons.Settings
 
 /**
  * Clean slide-out sidebar drawer showing upcoming exams chronologically with live countdowns,
@@ -260,25 +266,25 @@ fun UpcomingExamsDrawerContent(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Quick Tab Shortcuts
+            // Quick Tab Shortcuts (styled with Compose Icons · Feather)
             NavigationDrawerItem(
                 selected = currentTab == AppTab.EXAMS,
                 onClick = { onSelectTab(AppTab.EXAMS) },
-                icon = { Icon(Icons.Rounded.School, contentDescription = null) },
+                icon = { Icon(FeatherIcons.Grid, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = { Text("Dashboard") },
                 modifier = Modifier.testTag("sidebar_nav_dashboard")
             )
             NavigationDrawerItem(
                 selected = currentTab == AppTab.ALERTS,
                 onClick = { onSelectTab(AppTab.ALERTS) },
-                icon = { Icon(Icons.Rounded.Notifications, contentDescription = null) },
+                icon = { Icon(FeatherIcons.Bell, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = { Text("Alert Timeline") },
                 modifier = Modifier.testTag("sidebar_nav_alerts")
             )
             NavigationDrawerItem(
                 selected = currentTab == AppTab.TODO,
                 onClick = { onSelectTab(AppTab.TODO) },
-                icon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null) },
+                icon = { Icon(FeatherIcons.CheckSquare, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = { Text("To-Do List") },
                 badge = if (todoActiveCount > 0) {
                     { Text(todoActiveCount.toString()) }
@@ -288,7 +294,7 @@ fun UpcomingExamsDrawerContent(
             NavigationDrawerItem(
                 selected = currentTab == AppTab.FOLDERS,
                 onClick = { onSelectTab(AppTab.FOLDERS) },
-                icon = { Icon(Icons.Rounded.Folder, contentDescription = null) },
+                icon = { Icon(FeatherIcons.Folder, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = { Text("Study Folders") },
                 badge = if (folderCount > 0) {
                     { Text(folderCount.toString()) }
@@ -325,7 +331,7 @@ fun UpcomingExamsDrawerContent(
             NavigationDrawerItem(
                 selected = currentTab == AppTab.SETTINGS,
                 onClick = { onSelectTab(AppTab.SETTINGS) },
-                icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                icon = { Icon(FeatherIcons.Settings, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 label = { Text("Settings") },
                 modifier = Modifier.testTag("sidebar_nav_settings")
             )

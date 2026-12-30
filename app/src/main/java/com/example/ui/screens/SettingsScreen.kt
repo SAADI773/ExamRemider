@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ReminderStage
 import com.example.data.SyncStatus
 import com.example.data.UserPreferences
+import com.example.ui.components.AnimeCatBadgeAvatar
 import com.example.ui.components.stagePaletteFor
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamThemeTokens
@@ -98,6 +99,8 @@ fun SettingsScreen(
     syncStatus: SyncStatus = SyncStatus.LocalOnly,
     onSyncNow: () -> Unit = {},
     onTestSupabaseConnection: () -> Unit = {},
+    catCompanionEnabled: Boolean = true,
+    onCatCompanionEnabledChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val resolvedName = displayName.takeIf { it.isNotBlank() } ?: "Student Account"
@@ -222,6 +225,14 @@ fun SettingsScreen(
                     accentPalette = accentPalette,
                     onThemeModeChange = onThemeModeChange,
                     onAccentPaletteChange = onAccentPaletteChange
+                )
+            }
+
+            // Running Anime Cat Companion Toggle
+            item(key = "cat_companion_card") {
+                CatCompanionSettingsCard(
+                    enabled = catCompanionEnabled,
+                    onEnabledChange = onCatCompanionEnabledChange
                 )
             }
 
@@ -639,6 +650,90 @@ private fun AppearanceSettingsCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CatCompanionSettingsCard(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit
+) {
+    val isDark = ExamThemeTokens.isDark
+    val palette = ExamThemeTokens.accentPalette
+    val scarfColor = if (isDark) palette.darkPrimary else palette.lightPrimary
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) scarfColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onEnabledChange(!enabled) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = scarfColor.copy(alpha = if (isDark) 0.18f else 0.11f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, scarfColor.copy(alpha = 0.30f)),
+                modifier = Modifier.size(54.dp)
+            ) {
+                AnimeCatBadgeAvatar(
+                    isDark = isDark,
+                    scarfColor = scarfColor,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Study Cat · Mochi",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        color = if (enabled) scarfColor.copy(alpha = 0.15f)
+                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = if (enabled) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (enabled) scarfColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Animated anime cat runs across the screen with encouraging pop-up messages. Tap her anytime!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                colors = SwitchDefaults.colors(checkedTrackColor = scarfColor),
+                modifier = Modifier.testTag("settings_cat_toggle")
+            )
         }
     }
 }

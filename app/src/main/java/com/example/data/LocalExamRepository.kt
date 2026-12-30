@@ -69,6 +69,15 @@ class LocalExamRepository(
     private val _seenIntros = MutableStateFlow(loadSeenIntros())
     val seenIntros = _seenIntros.asStateFlow()
 
+    private val _catCompanionEnabled = MutableStateFlow(
+        try {
+            prefs.getBoolean(KEY_CAT_COMPANION_ENABLED, true)
+        } catch (_: Exception) {
+            true
+        }
+    )
+    val catCompanionEnabled = _catCompanionEnabled.asStateFlow()
+
     private val _examsByAccount = MutableStateFlow(loadAllExams())
     private val _prefsByAccount = MutableStateFlow(loadAllUserPreferences())
 
@@ -410,6 +419,11 @@ class LocalExamRepository(
     fun resetAllIntros() {
         _seenIntros.value = emptySet()
         prefs.edit().remove(KEY_SEEN_INTROS).apply()
+    }
+
+    fun setCatCompanionEnabled(enabled: Boolean) {
+        _catCompanionEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_CAT_COMPANION_ENABLED, enabled).apply()
     }
 
     fun createExam(accountId: String, draft: Exam): Result<String> {
@@ -764,6 +778,7 @@ class LocalExamRepository(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ACCENT_PALETTE = "accent_palette"
         private const val KEY_SEEN_INTROS = "seen_page_intros"
+        private const val KEY_CAT_COMPANION_ENABLED = "cat_companion_enabled"
         private const val KEY_SUPABASE_SESSION = "supabase_session_json"
 
         val DEMO_ACCOUNT = LocalAccount(

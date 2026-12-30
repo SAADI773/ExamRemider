@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,9 +43,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
@@ -71,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -93,11 +97,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.LocalAccount
 import com.example.data.ReminderStage
+import com.example.ui.components.RunningAnimeCatOverlay
+import com.example.ui.components.WelcomeInfinityBackdrop
 import com.example.ui.theme.ExamThemeTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,6 +125,7 @@ fun WelcomeScreen(
     isSupabaseConfigured: Boolean = false,
     onSupabaseSignUp: (suspend (name: String, email: String, password: String, dept: String) -> Result<Boolean>)? = null,
     onSupabaseSignIn: (suspend (email: String, password: String) -> Result<LocalAccount>)? = null,
+    catCompanionEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val stageColors = ExamThemeTokens.stageColors
@@ -131,37 +139,66 @@ fun WelcomeScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSignInDialog by remember { mutableStateOf(false) }
+    var tickerIndex by remember { mutableIntStateOf(0) }
+
+    val highlights = remember {
+        listOf(
+            "4-stage smart alerts · 3d, 2d, 1d & 1h",
+            "Live ticking countdowns & progress rings",
+            "Reboot-safe AlarmManager notifications",
+            "Day, Night & 6 animated color palettes",
+            "Offline-first + optional Supabase cloud sync"
+        )
+    }
 
     val infinite = rememberInfiniteTransition(label = "welcome_motion")
     val floatY by infinite.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
+        initialValue = -7f,
+        targetValue = 7f,
         animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "floatY"
     )
+    val floatX by infinite.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "floatX"
+    )
     val tiltY by infinite.animateFloat(
-        initialValue = -3.2f,
-        targetValue = 3.2f,
+        initialValue = -4.0f,
+        targetValue = 4.0f,
         animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "tiltY"
     )
     val tiltX by infinite.animateFloat(
-        initialValue = -1.8f,
-        targetValue = 1.8f,
+        initialValue = -2.2f,
+        targetValue = 2.2f,
         animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "tiltX"
     )
-    val orbPhase by infinite.animateFloat(
+    val wavePhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbPhase"
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+        label = "wavePhase"
+    )
+    val badgeSpin by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(7200, easing = LinearEasing), RepeatMode.Restart),
+        label = "badgeSpin"
     )
     val heroShimmer by infinite.animateFloat(
         initialValue = -0.6f,
         targetValue = 1.8f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "heroShimmer"
+    )
+    val ctaShimmer by infinite.animateFloat(
+        initialValue = -0.8f,
+        targetValue = 2.0f,
+        animationSpec = infiniteRepeatable(tween(3600, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "ctaShimmer"
     )
 
     LaunchedEffect(Unit) {
@@ -173,6 +210,14 @@ fun WelcomeScreen(
         showChips = true
         delay(140L)
         showActions = true
+    }
+
+    // Continuous looping feature ticker
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2800L)
+            tickerIndex = (tickerIndex + 1) % highlights.size
+        }
     }
 
     Box(
@@ -190,41 +235,11 @@ fun WelcomeScreen(
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle ambient drifting aura orbs
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val primaryColor = palette.lightPrimary.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
-            val secondaryColor = stageColors.accent2d.copy(alpha = if (isDarkTheme) 0.12f else 0.08f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryColor, Color.Transparent),
-                    center = Offset(
-                        size.width * (0.20f + 0.06f * cos(orbPhase)),
-                        size.height * (0.16f + 0.04f * sin(orbPhase))
-                    ),
-                    radius = size.minDimension * 0.55f
-                ),
-                radius = size.minDimension * 0.55f,
-                center = Offset(
-                    size.width * (0.20f + 0.06f * cos(orbPhase)),
-                    size.height * (0.16f + 0.04f * sin(orbPhase))
-                )
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(secondaryColor, Color.Transparent),
-                    center = Offset(
-                        size.width * (0.85f + 0.05f * sin(orbPhase)),
-                        size.height * (0.78f + 0.04f * cos(orbPhase))
-                    ),
-                    radius = size.minDimension * 0.60f
-                ),
-                radius = size.minDimension * 0.60f,
-                center = Offset(
-                    size.width * (0.85f + 0.05f * sin(orbPhase)),
-                    size.height * (0.78f + 0.04f * cos(orbPhase))
-                )
-            )
-        }
+        // Continuous looping infinity ribbon, comet trails, radar pulses & drifting aurora backdrop
+        WelcomeInfinityBackdrop(
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // Top-right Day/Night theme toggle
         Surface(
@@ -276,23 +291,55 @@ fun WelcomeScreen(
                     scaleIn(initialScale = 0.86f)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                        color = palette.heroEnd,
-                        shape = RoundedCornerShape(20.dp),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.size(60.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(84.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                        // Spinning infinity halo ring behind app badge
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = badgeSpin }
+                        ) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        palette.lightPrimary,
+                                        stageColors.accent2d,
+                                        Color.Transparent,
+                                        palette.lightPrimary
+                                    )
+                                ),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = 2.4.dp.toPx())
                             )
+                        }
+                        Surface(
+                            color = palette.heroEnd,
+                            shape = RoundedCornerShape(20.dp),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .size(62.dp)
+                                .graphicsLayer {
+                                    val breathe = 1f + 0.04f * sin(wavePhase)
+                                    scaleX = breathe
+                                    scaleY = breathe
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = stringResource(R.string.app_name),
@@ -327,91 +374,226 @@ fun WelcomeScreen(
                     painterResource(R.drawable.img_auth_hero_1798524257585)
                 } else null
 
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 10.dp,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = floatY * density
-                        rotationY = tiltY
-                        rotationX = tiltX
-                        cameraDistance = 16f * density
-                    }
-                ) {
-                    Box {
-                        AsyncImage(
-                            model = R.drawable.img_auth_hero_1798524257585,
-                            contentDescription = stringResource(R.string.auth_hero_desc),
-                            placeholder = previewPainter,
-                            error = previewPainter,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(4f / 3f)
-                                .clip(RoundedCornerShape(24.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        // Subtle diagonal sheen
-                        Canvas(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clip(RoundedCornerShape(24.dp))
-                        ) {
-                            val sx = heroShimmer * size.width
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    start = Offset(sx - 90.dp.toPx(), 0f),
-                                    end = Offset(sx + 90.dp.toPx(), size.height)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    palette.lightPrimary.copy(alpha = 0.55f),
+                                    stageColors.accent2d.copy(alpha = 0.45f),
+                                    stageColors.accent1d.copy(alpha = 0.40f)
                                 )
+                            )
+                        ),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .graphicsLayer {
+                                translationY = floatY * density
+                                translationX = floatX * density
+                                rotationY = tiltY
+                                rotationX = tiltX
+                                cameraDistance = 16f * density
+                            }
+                    ) {
+                        Box {
+                            AsyncImage(
+                                model = R.drawable.img_auth_hero_1798524257585,
+                                contentDescription = stringResource(R.string.auth_hero_desc),
+                                placeholder = previewPainter,
+                                error = previewPainter,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(4f / 3f)
+                                    .clip(RoundedCornerShape(24.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            // Continuous diagonal glass shimmer sweep
+                            Canvas(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clip(RoundedCornerShape(24.dp))
+                            ) {
+                                val sx = heroShimmer * size.width
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        ),
+                                        start = Offset(sx - 90.dp.toPx(), 0f),
+                                        end = Offset(sx + 90.dp.toPx(), size.height)
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Counter-floating live mini pills over hero corners
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, stageColors.accent3d.copy(alpha = 0.4f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = 12.dp, y = (-2).dp)
+                            .graphicsLayer {
+                                translationY = (-floatY * 0.7f) * density
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        stageColors.accent3d.copy(
+                                            alpha = 0.45f + 0.55f * (0.5f + 0.5f * sin(wavePhase))
+                                        )
+                                    )
+                            )
+                            Text(
+                                text = "3d · Armed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, stageColors.accent1h.copy(alpha = 0.45f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-12).dp, y = 2.dp)
+                            .graphicsLayer {
+                                translationY = (floatY * 0.85f) * density
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        stageColors.accent1h.copy(
+                                            alpha = 0.45f + 0.55f * (0.5f + 0.5f * sin(wavePhase + 2.2f))
+                                        )
+                                    )
+                            )
+                            Text(
+                                text = "1h · Live Alert",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // 4-Stage Reminder Chips (stagger 3)
+            // 4-Stage Reminder Chips with continuous wave-pulsing beacons (stagger 3)
             AnimatedVisibility(
                 visible = showChips,
                 enter = fadeIn(tween(340)) + slideInVertically { it / 3 }
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    listOf(
-                        Triple(ReminderStage.THREE_DAYS, stageColors.accent3d, stageColors.container3d),
-                        Triple(ReminderStage.TWO_DAYS, stageColors.accent2d, stageColors.container2d),
-                        Triple(ReminderStage.ONE_DAY, stageColors.accent1d, stageColors.container1d),
-                        Triple(ReminderStage.ONE_HOUR, stageColors.accent1h, stageColors.container1h)
-                    ).forEach { (stage, accent, container) ->
-                        Surface(
-                            color = container,
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple(ReminderStage.THREE_DAYS, stageColors.accent3d, stageColors.container3d),
+                            Triple(ReminderStage.TWO_DAYS, stageColors.accent2d, stageColors.container2d),
+                            Triple(ReminderStage.ONE_DAY, stageColors.accent1d, stageColors.container1d),
+                            Triple(ReminderStage.ONE_HOUR, stageColors.accent1h, stageColors.container1h)
+                        ).forEachIndexed { idx, (stage, accent, container) ->
+                            val pulse = 0.45f + 0.55f * (0.5f + 0.5f * sin(wavePhase - idx * 0.9f))
+                            Surface(
+                                color = container.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.25f + 0.35f * pulse)),
+                                modifier = Modifier.graphicsLayer {
+                                    val s = 1f + 0.03f * pulse
+                                    scaleX = s
+                                    scaleY = s
+                                }
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.55f + 0.45f * pulse))
+                                    )
+                                    Text(
+                                        text = stage.fullLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accent,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Running auto-looping feature highlight ticker
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            AnimatedContent(
+                                targetState = highlights[tickerIndex],
+                                transitionSpec = {
+                                    (fadeIn(tween(340)) + slideInVertically { it / 2 }) togetherWith
+                                        (fadeOut(tween(260)))
+                                },
+                                label = "welcome_feature_ticker"
+                            ) { text ->
                                 Text(
-                                    text = stage.fullLabel,
+                                    text = text,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = accent,
-                                    fontWeight = FontWeight.SemiBold
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -419,7 +601,7 @@ fun WelcomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             // Primary / Demo / Sign-in Link Bar (stagger 4)
             AnimatedVisibility(
@@ -430,28 +612,49 @@ fun WelcomeScreen(
                     ) { it / 2 }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Button(
-                        onClick = { showCreateDialog = true },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("create_account_button")
+                            .clip(RoundedCornerShape(16.dp))
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Create New Account",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Button(
+                            onClick = { showCreateDialog = true },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("create_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Create New Account",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        // Continuous shimmering gleam sweeping over CTA
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val sx = ctaShimmer * size.width
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.20f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(sx - 60.dp.toPx(), 0f),
+                                    end = Offset(sx + 60.dp.toPx(), size.height)
+                                )
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -525,6 +728,14 @@ fun WelcomeScreen(
                 }
             }
         }
+
+        // Running anime cat mascot patrolling the Welcome screen bottom edge
+        RunningAnimeCatOverlay(
+            enabled = catCompanionEnabled,
+            bottomPadding = 4.dp,
+            dynamicMessage = "Nya~ Welcome to Exam Reminder! ✨",
+            modifier = Modifier.matchParentSize()
+        )
     }
 
     if (showCreateDialog) {

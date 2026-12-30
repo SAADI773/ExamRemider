@@ -8,30 +8,34 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 
 ## Key Features
 
-- **4-Stage Smart Reminders (`3d · 2d · 1d · 1h`)**
+- **4-Stage Escalating Reminder Engine (`3d · 2d · 1d · 1h`)**
   - Schedules real local notifications using `AlarmManager` and `NotificationCompat`.
   - Automatically re-arms alarms after device reboot, app update, or clock/timezone changes via `BootReceiver`.
   - Dedicated notification channels for urgent (`1h`) and advance (`3d / 2d / 1d`) reminders.
-  - Per-exam and per-stage reminder toggles plus a **Test Alert** button to preview notifications.
+  - Per-exam and per-stage reminder switches, live ring-time previews, and a **Test Alert** button.
 - **3D Starter Animation & Smooth Transitions**
   - Animated 3D-perspective launch splash screen with orbiting rings, pulsing emblem, staggered `3d / 2d / 1d / 1h` beacons, and tap-to-skip.
-  - Directional spring/scale/fade transitions across bottom tabs and pushed screens (`ExamDetail`, `AddEditExam`).
-- **Welcome & Local Account Flows**
-  - **Create New Account**: Create a local profile saved on your device so exams and alarms persist.
-  - **Explore Demo Account**: Instantly preview the UI with sample exams (demo changes aren't persisted or scheduled as device alarms).
-  - **Already have an account? Sign in**: Bottom link bar to switch back to any saved local profile by tapping it or entering your name/email.
-- **First-Time Page Guides (Story Mode)**
-  - Each screen introduces its story and key actions on first visit (`Home`, `Alerts`, `Exam Detail`, `Add/Edit`, and `Settings`).
+  - Enhanced Welcome screen with drifting aura orbs, 3D floating hero card with sheen sweep, Day/Night toggle, and directional spring/scale/fade navigation transitions across screens.
+- **Welcome, Supabase Auth & Account Flows**
+  - **Create New Account**: Supports **Supabase Auth** cloud sign-up (when configured in Secrets) with an offline local profile toggle.
+  - **Explore Demo Account**: Interactive **Demo Sandbox** with 6 realistic sample exams spanning today through 10 days out plus a completed exam, and a one-tap **Reset Demo** action.
+  - **Already have an account? Sign in**: Bottom link bar to switch back to any saved local profile or sign in via Supabase email + password.
+  - **Account Menu (`Demo Account ▾`)**: Top-right dropdown menu on Home with profile details, quick **Settings**, and **Log out**.
+- **Story-Driven First-Time Page Guides**
+  - Each screen opens with a chaptered mini-story and key highlights on first visit (`Home`, `Alerts`, `Exam Detail`, `Add/Edit`, and `Settings`).
   - Tap **Got it** to continue, **Skip guides** to dismiss all, or **Replay Page Guides** in Settings anytime.
+- **Adaptive Study-Desk Dashboard & Sidebar**
+  - Time-of-day dynamic greeting, pulsing **Live Next Exam Hero** card with exact next-alert timing and duration, and an animated **Term Progress** bar.
+  - Interactive **Next 7 Days** calendar strip with subject-colored dots (tap any day to filter), interactive stat cards (`Upcoming`, `Within 72h`, `Armed Alerts`), and grouped sections (`IN PROGRESS`, `TODAY`, `TOMORROW`, `THIS WEEK`, `LATER`, `COMPLETED`).
+  - Upgraded **Exam Cards** with left-edge subject accent bars, `Live` in-progress state, duration/room/seat metadata, next-alert countdown, quick **Mark done**, and **`X`** remove with confirmation + **Undo** snackbar.
+  - Slide-out **Upcoming Exams Sidebar** (via the top-left menu icon or left-edge swipe) displaying chronological upcoming exams with live countdowns, **Add New Exam**, and quick tab shortcuts — keeping the Dashboard free of floating buttons.
+  - **Always-visible Save Flow**: **Schedule / Edit Exam** pins both a top-bar **Save / Update** action and a sticky keyboard-safe bottom bar (`Save Exam & Schedule Alerts`), auto-scrolling on validation errors and returning straight to **Home** after saving.
 - **Day / Night Theme & 6 Color Palettes**
-  - Quick **Day / Night** toggle directly in the Home header.
+  - Quick **Day / Night** toggle right in the Home and Welcome headers.
   - Full **Day / Night / Auto** selector and **6 animated accent palettes** (*Cobalt*, *Emerald*, *Indigo*, *Amber*, *Rose*, *Teal*) in Settings.
-- **Exam Dashboard & Timeline**
-  - Live countdown hero card, search bar, filters (`All`, `Upcoming`, `7 Days`, `Done`), and metrics strip (`Upcoming`, `Within 72h`, `Armed Alerts`).
-  - Chronological Alerts timeline grouped by urgency, plus rich exam details (course code, room, seat, duration, study notes).
 - **Adaptive Layout & Accessibility**
   - Switches from a bottom `NavigationBar` on phones to a side `NavigationRail` on wide screens/tablets.
-  - Edge-to-edge layout (`WindowInsets.safeDrawing`), 48dp minimum touch targets, semantic content descriptions, and `BackHandler` support on secondary screens.
+  - Edge-to-edge layout (`WindowInsets.safeDrawing`), 48dp minimum touch targets, semantic content descriptions, stream error handling with **Try again**, and `BackHandler` support on secondary screens.
 
 ---
 
@@ -46,7 +50,8 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 | Compile / Target SDK | `37` |
 | Application ID | `com.aistudio.examreminder.kqvrmt` |
 | Image Loading | Coil (`2.7.0`) |
-| Local Storage | `SharedPreferences` + JSON (`LocalExamRepository`) |
+| Networking / Cloud | OkHttp + **Supabase Auth & PostgREST** (optional, via `BuildConfig` secrets) |
+| Local Storage | `SharedPreferences` + JSON (`LocalExamRepository`, instant offline cache) |
 | Reminders | `AlarmManager`, `NotificationCompat`, `BroadcastReceiver` |
 
 ---
@@ -64,18 +69,22 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 │       │   ├── MainActivity.kt           # Root flow (Splash -> Welcome -> Shell) & transitions
 │       │   ├── data/
 │       │   │   ├── ExamModels.kt         # Exam, ReminderStage, LocalAccount, PageIntroId
-│       │   │   └── LocalExamRepository.kt# Local accounts, exams, theme & intro persistence
+│       │   │   ├── LocalExamRepository.kt# Local cache, Demo Sandbox, Supabase sync engine
+│       │   │   └── supabase/
+│       │   │       ├── SupabaseConfig.kt # Reads & validates BuildConfig Supabase keys (HTTPS-only)
+│       │   │       └── SupabaseClient.kt # OkHttp REST client for GoTrue Auth & PostgREST
 │       │   ├── reminders/
 │       │   │   ├── ExamAlarmScheduler.kt # Notification channels, permission checks, AlarmManager
 │       │   │   ├── ExamAlarmReceiver.kt  # Delivers scheduled exam reminder notifications
 │       │   │   ├── BootReceiver.kt       # Re-arms alarms on reboot/time/package change
 │       │   │   └── LocalAlarmStore.kt    # Persists scheduled alarm metadata for reboot recovery
 │       │   └── ui/
-│       │       ├── ExamViewModel.kt      # State management, search/filter, alert grouping
+│       │       ├── ExamViewModel.kt      # State, search/day filter, retry, undo, alert grouping
 │       │       ├── components/
 │       │       │   ├── ExamComponents.kt
 │       │       │   ├── PageIntroOverlay.kt
-│       │       │   └── StarterSplashScreen.kt
+│       │       │   ├── StarterSplashScreen.kt
+│       │       │   └── UpcomingExamsDrawer.kt # Slide-out Upcoming Exams sidebar drawer
 │       │       ├── screens/
 │       │       │   ├── WelcomeScreen.kt
 │       │       │   ├── HomeScreen.kt
@@ -90,8 +99,8 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 ├── supabase/
 │   └── schema.sql                        # Postgres tables, triggers, and RLS policies
 ├── .env.example                          # Placeholder keys for SUPABASE_URL & SUPABASE_ANON_KEY
-├── firebase-blueprint.json               # Preserved for Phase 2 cloud sync
-├── firestore.rules                       # Preserved for Phase 2 cloud sync
+├── firebase-blueprint.json               # Preserved for Phase 2 cloud option
+├── firestore.rules                       # Preserved for Phase 2 cloud option
 └── settings.gradle.kts
 ```
 
@@ -101,16 +110,22 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 
 1. **Launch:** Watch the 3D starter animation (or tap anywhere to skip it).
 2. **Choose how to enter:**
-   - Tap **Explore Demo Account** to test the UI immediately with sample exams.
-   - Tap **Create New Account** to create a local profile that saves your exams and schedules real phone alarms.
-   - Tap **Already have an account? Sign in** at the bottom to return to a saved local profile.
-3. **Allow Notifications & Exact Alarms:**
+   - Tap **Explore Demo Account** to test the full Dashboard with 6 realistic sample exams (use **Reset Demo** anytime to restore them).
+   - Tap **Create New Account** to create a local profile or (when configured) a **Supabase cloud account**.
+   - Tap **Already have an account? Sign in** at the bottom to return to a saved profile or sign in via Supabase.
+3. **Explore the Dashboard & Sidebar:**
+   - Tap the **menu icon** on the top-left (or swipe from the left edge) to open the **Upcoming Exams Sidebar** with live countdowns and **Add New Exam**.
+   - Tap **Demo Account ▾** (or your profile name) on the top-right to open **Settings** or **Log out**.
+   - Tap any day in the **Next 7 Days** strip to filter by day, mark exams done, or tap **`X`** to remove (with instant **Undo** snackbar).
+4. **Allow Notifications & Exact Alarms:**
    - On Android 13+, grant the **Notifications** permission when prompted (or in **Settings → Alert Delivery Health**).
    - Enable **Exact Alarm Timing** in **Settings** so reminders fire right on the minute.
-4. **Add an Exam:**
-   - Tap **Add exam**, enter the title, subject, date/time, duration, room, seat, and notes, and review the live preview of all four alert timestamps (`3d`, `2d`, `1d`, `1h`).
-5. **Personalize:**
-   - Use the **sun/moon** button on Home for instant Day/Night switching.
+5. **Add an Exam:**
+   - Open **Add Exam** from the quick actions row or the **Upcoming Exams Sidebar**.
+   - Enter the title, subject, date/time, duration, room, seat, and notes, and review the live preview of all four alert timestamps (`3d`, `2d`, `1d`, `1h`).
+   - Tap the pinned **Save** button (top bar) or **Save Exam & Schedule Alerts** (sticky bottom bar) to save and return straight to **Home**.
+6. **Personalize:**
+   - Use the **sun/moon** button on Home or Welcome for instant Day/Night switching.
    - Open **Settings → Appearance & Theme** to choose **Day / Night / Auto** and any of the 6 color palettes.
    - Tap **Replay Page Guides** anytime to view the first-time page stories again.
 
@@ -207,12 +222,13 @@ app/build/outputs/apk/debug/app-debug.apk
 | `SCHEDULE_EXACT_ALARM` | Fire `3d`, `2d`, `1d`, and `1h` reminders accurately. |
 | `RECEIVE_BOOT_COMPLETED` | Re-arm scheduled alarms after device restart. |
 | `VIBRATE` | Haptic alert vibration with exam reminders. |
-| `INTERNET` | Reserved for Phase 2 cloud sync and remote resources. |
+| `INTERNET` | Optional **Supabase** cloud Auth & Postgres sync. |
 
 ---
 
 ## Phase 2 Roadmap
 
-- Re-enable **Google Sign-In** (Jetpack Credential Manager) and **Firebase Firestore** real-time cloud sync (configuration schemas and `firestore.rules` are already preserved in the repository).
-- Sync exams, reminder preferences, and theme settings across multiple devices.
-- Optional per-exam custom reminder intervals.
+- Home-screen countdown widget (`GlanceAppWidget`) for glancing at your next exam.
+- Interactive exam-day checklist progress directly inside each exam card.
+- Optional **Focus-mode study timers** and custom per-exam reminder intervals.
+- Optional **Google Sign-In** (Jetpack Credential Manager) and **Firebase Firestore** sync alternative (schemas preserved in the repository).

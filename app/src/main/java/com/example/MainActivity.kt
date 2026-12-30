@@ -85,6 +85,7 @@ import com.example.ui.AppTab
 import com.example.ui.ExamViewModel
 import com.example.ui.UiState
 import com.example.ui.components.PageIntroOverlay
+import com.example.ui.components.RunningAnimeCatOverlay
 import com.example.ui.components.StarterSplashScreen
 import com.example.ui.components.UpcomingExamsDrawerContent
 import com.example.ui.screens.AddEditExamScreen
@@ -155,6 +156,7 @@ fun ExamReminderApp(
     val savedAccounts by repository.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeAccount by repository.activeAccount.collectAsStateWithLifecycle()
     val seenIntros by repository.seenIntros.collectAsStateWithLifecycle()
+    val catCompanionEnabled by repository.catCompanionEnabled.collectAsStateWithLifecycle()
     var showSplash by remember { mutableStateOf(true) }
 
     val rootStage = when {
@@ -204,7 +206,8 @@ fun ExamReminderApp(
                     },
                     onSupabaseSignIn = { email, password ->
                         repository.signInWithSupabase(email, password)
-                    }
+                    },
+                    catCompanionEnabled = catCompanionEnabled
                 )
             }
 
@@ -218,6 +221,7 @@ fun ExamReminderApp(
                             themeMode = themeMode,
                             accentPalette = accentPalette,
                             seenIntros = seenIntros,
+                            catCompanionEnabled = catCompanionEnabled,
                             deepLinkExamId = if (account.isDemo) null else deepLinkExamId,
                             onConsumeDeepLink = if (account.isDemo) ({}) else onConsumeDeepLink
                         )
@@ -235,6 +239,7 @@ private fun AuthenticatedShell(
     themeMode: ThemeMode,
     accentPalette: AppAccentPalette,
     seenIntros: Set<String>,
+    catCompanionEnabled: Boolean,
     deepLinkExamId: String?,
     onConsumeDeepLink: () -> Unit
 ) {
@@ -713,6 +718,14 @@ private fun AuthenticatedShell(
                                                             viewModel.emitFeedback(err.message ?: "Unable to reach Supabase")
                                                         }
                                                 }
+                                            },
+                                            catCompanionEnabled = catCompanionEnabled,
+                                            onCatCompanionEnabledChange = { enabled ->
+                                                repository.setCatCompanionEnabled(enabled)
+                                                viewModel.emitFeedback(
+                                                    if (enabled) "Mochi the study cat is back! 🐾"
+                                                    else "Study cat turned off. Enable anytime in Settings."
+                                                )
                                             }
                                         )
                                     }
@@ -771,6 +784,31 @@ private fun AuthenticatedShell(
                                 }
                             }
                         }
+
+                        // Running anime cat mascot patrolling above the bottom bar (hidden during intro overlay)
+                        val nextUpcomingExam = remember(allExams, nowMillis / 60_000L) {
+                            allExams.filter { !it.completed && it.examTimeMillis > nowMillis }
+                                .minByOrNull { it.examTimeMillis }
+                        }
+                        val dynamicCatMessage = remember(nextUpcomingExam?.id, nowMillis / 60_000L) {
+                            nextUpcomingExam?.let { exam ->
+                                val diffHours = ((exam.examTimeMillis - nowMillis) / 3_600_000L).coerceAtLeast(0L)
+                                val shortName = exam.title.take(18)
+                                if (diffHours >= 24L) {
+                                    "Next: $shortName in ${diffHours / 24L}d! Fighting~"
+                                } else if (diffHours >= 1L) {
+                                    "Next: $shortName in ${diffHours}h! Meow~"
+                                } else {
+                                    "$shortName starts soon! You got this! ✨"
+                                }
+                            }
+                        }
+                        RunningAnimeCatOverlay(
+                            enabled = catCompanionEnabled && !showIntroOverlay && destination !is AppDestination.AddEditExam,
+                            bottomPadding = if (showChrome && !isWide) 0.dp else 4.dp,
+                            dynamicMessage = dynamicCatMessage,
+                            modifier = Modifier.matchParentSize()
+                        )
                     }
                 }
             }

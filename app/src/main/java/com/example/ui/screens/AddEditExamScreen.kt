@@ -72,7 +72,11 @@ import com.example.data.Exam
 import com.example.data.ReminderStage
 import com.example.data.SubjectCategory
 import com.example.data.UserPreferences
+import com.example.ui.components.EndOfPageFooter
 import com.example.ui.components.ExamDateFormatters
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.components.stagePaletteFor
 import com.example.ui.components.subjectIconFor
 import java.util.Calendar
@@ -132,6 +136,8 @@ fun AddEditExamScreen(
     var showTimePicker by remember { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(scrollState)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val now = System.currentTimeMillis()
@@ -240,6 +246,7 @@ fun AddEditExamScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
+                .smoothEndBounceOverscroll(endBounce)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -544,7 +551,15 @@ fun AddEditExamScreen(
                     .testTag("exam_notes_input")
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            EndOfPageFooter(
+                isAtEnd = isAtEnd,
+                endPulseTick = endBounce.bottomPulseTick,
+                title = "End of form",
+                subtitle = "Tap Save below to finish",
+                onScrollToTop = if (scrollState.canScrollBackward) {
+                    { scope.launch { scrollState.animateScrollTo(0) } }
+                } else null
+            )
         }
 
         // Sticky always-visible bottom Save Bar

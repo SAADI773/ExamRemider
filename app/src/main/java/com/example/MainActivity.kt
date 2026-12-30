@@ -92,6 +92,7 @@ import com.example.data.PageIntroId
 import com.example.data.ReminderStage
 import com.example.data.StudyWorkspaceRepository
 import com.example.reminders.ExamAlarmScheduler
+import com.example.security.SecurityValidators
 import com.example.ui.AppDestination
 import com.example.ui.AppTab
 import com.example.ui.ExamViewModel
@@ -125,7 +126,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ExamAlarmScheduler.ensureNotificationChannels(this)
-        deepLinkExamId.value = intent?.getStringExtra(ExamAlarmScheduler.EXTRA_EXAM_ID)?.takeIf { it.isNotBlank() }
+        deepLinkExamId.value = intent?.getStringExtra(ExamAlarmScheduler.EXTRA_EXAM_ID)
+            ?.takeIf { SecurityValidators.isSafeIdentifier(it) }
 
         setContent {
             val context = LocalContext.current
@@ -154,9 +156,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(ExamAlarmScheduler.EXTRA_EXAM_ID)?.takeIf { it.isNotBlank() }?.let {
-            deepLinkExamId.value = it
-        }
+        intent.getStringExtra(ExamAlarmScheduler.EXTRA_EXAM_ID)
+            ?.takeIf { SecurityValidators.isSafeIdentifier(it) }
+            ?.let { deepLinkExamId.value = it }
     }
 }
 
@@ -874,21 +876,22 @@ private fun AuthenticatedShell(
                 allExams.filter { !it.completed && it.examTimeMillis > nowMillis }
                     .minByOrNull { it.examTimeMillis }
             }
-            val dynamicCatMessage = remember(nextUpcomingExam?.id, nowMillis / 60_000L) {
-                nextUpcomingExam?.let { exam ->
-                    val diffHours = ((exam.examTimeMillis - nowMillis) / 3_600_000L).coerceAtLeast(0L)
-                    val shortName = exam.title.take(18)
-                    if (diffHours >= 24L) {
-                        "Next: $shortName in ${diffHours / 24L}d! Fighting~"
-                    } else if (diffHours >= 1L) {
-                        "Next: $shortName in ${diffHours}h! Meow~"
-                    } else {
-                        "$shortName starts soon! You got this! ✨"
+            val dynamicCatMessage = remember(currentRoute, nextUpcomingExam?.id, nowMillis / 60_000L) {
+                if (currentRoute == "exams") {
+                    nextUpcomingExam?.let { exam ->
+                        val diffHours = ((exam.examTimeMillis - nowMillis) / 3_600_000L).coerceAtLeast(0L)
+                        val shortName = exam.title.take(18)
+                        when {
+                            diffHours >= 24L -> "Next exam: $shortName is in ${diffHours / 24L} days."
+                            diffHours >= 1L -> "Next exam: $shortName starts in ${diffHours} hours."
+                            else -> "$shortName starts very soon. Stay calm and ready!"
+                        }
                     }
-                }
+                } else null
             }
             RunningAnimeCatOverlay(
                 enabled = catCompanionEnabled && !showIntroOverlay && !currentRoute.startsWith("add_edit") && !showAiV2Dialog,
+                routeKey = currentRoute,
                 bottomPadding = 4.dp,
                 dynamicMessage = dynamicCatMessage,
                 modifier = Modifier

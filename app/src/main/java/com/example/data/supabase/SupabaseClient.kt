@@ -4,6 +4,7 @@ import com.example.data.Exam
 import com.example.data.LocalAccount
 import com.example.data.SubjectCategory
 import com.example.data.UserPreferences
+import com.example.security.SecurityValidators
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -198,6 +199,7 @@ class SupabaseClient(
     suspend fun fetchExams(accessToken: String, userId: String): Result<List<Exam>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                require(SecurityValidators.isSafeIdentifier(userId)) { "Invalid user identifier." }
                 val url = requireBaseUrl().newBuilder()
                     .addPathSegments("rest/v1/exams")
                     .addQueryParameter("select", "*")
@@ -292,6 +294,8 @@ class SupabaseClient(
     suspend fun deleteExam(accessToken: String, userId: String, examId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                require(SecurityValidators.isSafeIdentifier(userId)) { "Invalid user identifier." }
+                require(SecurityValidators.isSafeIdentifier(examId)) { "Invalid exam identifier." }
                 val url = requireBaseUrl().newBuilder()
                     .addPathSegments("rest/v1/exams")
                     .addQueryParameter("id", "eq.$examId")
@@ -314,6 +318,7 @@ class SupabaseClient(
     suspend fun fetchPreferences(accessToken: String, userId: String): Result<RemotePreferences?> =
         withContext(Dispatchers.IO) {
             runCatching {
+                require(SecurityValidators.isSafeIdentifier(userId)) { "Invalid user identifier." }
                 val url = requireBaseUrl().newBuilder()
                     .addPathSegments("rest/v1/user_preferences")
                     .addQueryParameter("select", "*")
@@ -340,8 +345,8 @@ class SupabaseClient(
                             defaultRemind1Day = obj.optBoolean("default_remind_1_day", true),
                             defaultRemind1Hour = obj.optBoolean("default_remind_1_hour", true)
                         ),
-                        themeMode = ThemeMode.fromKey(obj.optString("theme_mode", null)),
-                        accentPalette = AppAccentPalette.fromKey(obj.optString("accent_palette", null))
+                        themeMode = ThemeMode.fromKey(obj.optString("theme_mode", "")),
+                        accentPalette = AppAccentPalette.fromKey(obj.optString("accent_palette", ""))
                     )
                 }
             }
@@ -418,10 +423,11 @@ class SupabaseClient(
         if (raw.isNullOrBlank()) return ""
         return try {
             val obj = JSONObject(raw)
-            obj.optString("error_description")
+            val msg = obj.optString("error_description")
                 .ifBlank { obj.optString("msg") }
                 .ifBlank { obj.optString("message") }
                 .ifBlank { obj.optString("error") }
+            SecurityValidators.sanitizeDisplayText(msg, maxLength = 200)
         } catch (_: Exception) {
             ""
         }
@@ -434,6 +440,7 @@ class SupabaseClient(
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .build()
     }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,10 +68,15 @@ import com.example.data.ReminderStage
 import com.example.data.SyncStatus
 import com.example.data.UserPreferences
 import com.example.ui.components.AnimeCatBadgeAvatar
+import com.example.ui.components.EndOfPageFooter
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.components.stagePaletteFor
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamThemeTokens
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
@@ -111,14 +118,21 @@ fun SettingsScreen(
         .joinToString("")
         .ifBlank { "S" }
 
+    val listState = rememberLazyListState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(listState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
+                .widthIn(max = 680.dp)
+                .smoothEndBounceOverscroll(endBounce),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -471,6 +485,18 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
+
+            item(key = "settings_end_of_page") {
+                EndOfPageFooter(
+                    isAtEnd = isAtEnd,
+                    endPulseTick = endBounce.bottomPulseTick,
+                    title = "End of settings",
+                    subtitle = "No more preferences below",
+                    onScrollToTop = if (listState.canScrollBackward) {
+                        { scrollScope.launch { listState.animateScrollToItem(0) } }
+                    } else null
+                )
             }
         }
     }

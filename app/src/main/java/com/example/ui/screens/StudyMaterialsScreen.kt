@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,7 +76,13 @@ import com.example.data.MaterialType
 import com.example.data.StudyFolder
 import com.example.data.StudyMaterial
 import com.example.data.SubjectCategory
+import com.example.security.SecurityValidators
+import com.example.ui.components.EndOfPageFooter
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.launch
 
 @Composable
 fun StudyMaterialsScreen(
@@ -154,14 +162,21 @@ private fun FolderListView(
         }
     }
 
+    val listState = rememberLazyListState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(listState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
+                .widthIn(max = 680.dp)
+                .smoothEndBounceOverscroll(endBounce),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -355,6 +370,18 @@ private fun FolderListView(
                     }
                 }
             }
+
+            item(key = "folders_end_of_page") {
+                EndOfPageFooter(
+                    isAtEnd = isAtEnd,
+                    endPulseTick = endBounce.bottomPulseTick,
+                    title = "End of folders",
+                    subtitle = "No more study folders below",
+                    onScrollToTop = if (listState.canScrollBackward) {
+                        { scrollScope.launch { listState.animateScrollToItem(0) } }
+                    } else null
+                )
+            }
         }
     }
 
@@ -384,14 +411,21 @@ private fun FolderDetailView(
     var showAddItem by rememberSaveable { mutableStateOf(false) }
     val accent = folder.subject.accent
 
+    val listState = rememberLazyListState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(listState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
+                .widthIn(max = 680.dp)
+                .smoothEndBounceOverscroll(endBounce),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -590,16 +624,18 @@ private fun FolderDetailView(
                                 if (mat.type == MaterialType.LINK && mat.url.isNotBlank()) {
                                     IconButton(
                                         onClick = {
-                                            val safe = mat.url.startsWith("https://", ignoreCase = true) ||
-                                                mat.url.startsWith("http://", ignoreCase = true)
-                                            if (safe) {
+                                            if (SecurityValidators.isSafeExternalHttpsUrl(mat.url)) {
                                                 runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mat.url)))
+                                                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(mat.url.trim())).apply {
+                                                        addCategory(Intent.CATEGORY_BROWSABLE)
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                    context.startActivity(viewIntent)
                                                 }.onFailure {
-                                                    onFeedback("No app available to open this link.")
+                                                    onFeedback("No browser app available to open this link.")
                                                 }
                                             } else {
-                                                onFeedback("Invalid URL — must start with https://")
+                                                onFeedback("Only valid public https:// links can be opened.")
                                             }
                                         }
                                     ) {
@@ -654,6 +690,18 @@ private fun FolderDetailView(
                         }
                     }
                 }
+            }
+
+            item(key = "folder_detail_end_of_page") {
+                EndOfPageFooter(
+                    isAtEnd = isAtEnd,
+                    endPulseTick = endBounce.bottomPulseTick,
+                    title = "End of folder",
+                    subtitle = "No more study materials below",
+                    onScrollToTop = if (listState.canScrollBackward) {
+                        { scrollScope.launch { listState.animateScrollToItem(0) } }
+                    } else null
+                )
             }
         }
     }

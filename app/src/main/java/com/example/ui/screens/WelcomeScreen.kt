@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,9 +104,14 @@ import coil3.compose.AsyncImage
 import com.example.R
 import com.example.data.LocalAccount
 import com.example.data.ReminderStage
+import com.example.ui.components.EndOfPageFooter
 import com.example.ui.components.RunningAnimeCatOverlay
+import com.example.ui.components.StudyDeskAnimatedScene
 import com.example.ui.components.WelcomeInfinityBackdrop
 import com.example.ui.components.ZoomableImageDialog
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.theme.ExamThemeTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,6 +148,11 @@ fun WelcomeScreen(
     var showSignInDialog by remember { mutableStateOf(false) }
     var showHeroZoom by remember { mutableStateOf(false) }
     var tickerIndex by remember { mutableIntStateOf(0) }
+    var clockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val scrollState = rememberScrollState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(scrollState)
+    val scrollScope = rememberCoroutineScope()
 
     val highlights = remember {
         listOf(
@@ -214,11 +225,16 @@ fun WelcomeScreen(
         showActions = true
     }
 
-    // Continuous looping feature ticker
+    // Continuous looping feature ticker + gentle 1s clock tick (avoids scroll recomposition churn)
     LaunchedEffect(Unit) {
+        var elapsed = 0
         while (true) {
-            delay(2800L)
-            tickerIndex = (tickerIndex + 1) % highlights.size
+            delay(1000L)
+            clockMillis = System.currentTimeMillis()
+            elapsed += 1
+            if (elapsed % 3 == 0) {
+                tickerIndex = (tickerIndex + 1) % highlights.size
+            }
         }
     }
 
@@ -278,8 +294,9 @@ fun WelcomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .smoothEndBounceOverscroll(endBounce)
+                .verticalScroll(scrollState)
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 72.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -402,17 +419,13 @@ fun WelcomeScreen(
                             }
                     ) {
                         Box {
-                            AsyncImage(
-                                model = R.drawable.img_auth_hero_1798524257585,
-                                contentDescription = stringResource(R.string.auth_hero_desc),
-                                placeholder = previewPainter,
-                                error = previewPainter,
+                            StudyDeskAnimatedScene(
+                                nowMillis = clockMillis,
+                                isDarkTheme = isDarkTheme,
+                                showLiveBadge = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(4f / 3f)
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .clickable { showHeroZoom = true },
-                                contentScale = ContentScale.Crop
+                                    .clickable { showHeroZoom = true }
                             )
                             // Continuous diagonal glass shimmer sweep
                             Canvas(
@@ -728,15 +741,28 @@ fun WelcomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    EndOfPageFooter(
+                        isAtEnd = isAtEnd,
+                        endPulseTick = endBounce.bottomPulseTick,
+                        title = "Ready to begin",
+                        subtitle = "End of welcome screen",
+                        onScrollToTop = if (scrollState.canScrollBackward) {
+                            { scrollScope.launch { scrollState.animateScrollTo(0) } }
+                        } else null
+                    )
                 }
             }
         }
 
-        // Running anime cat mascot patrolling the Welcome screen bottom edge
+        // Running anime cat mascot with Welcome-page English tips
         RunningAnimeCatOverlay(
             enabled = catCompanionEnabled,
+            routeKey = "welcome",
             bottomPadding = 4.dp,
-            dynamicMessage = "Nya~ Welcome to Exam Reminder! ✨",
+            dynamicMessage = "Welcome! Create an account or try Demo mode to explore.",
             modifier = Modifier.matchParentSize()
         )
     }

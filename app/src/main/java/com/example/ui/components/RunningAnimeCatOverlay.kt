@@ -71,25 +71,68 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val DefaultCatMessages = listOf(
-    "Meow! You've got this! ✨",
-    "Nya~ Let's ace the next exam!",
-    "3d · 2d · 1d · 1h — I'll remind you!",
-    "Sip some water, study buddy!",
-    "Small steps every day, nya~",
-    "Take a quick stretch break!",
-    "Proud of your focus today! 🐾",
-    "Tap me anytime for a cheer!"
-)
+private fun messagesForRoute(routeKey: String): List<String> = when {
+    routeKey == "welcome" -> listOf(
+        "Welcome to Exam Reminder! Ready to get organized?",
+        "Tap Explore Demo Account to preview sample exams right away.",
+        "Tap Create New Account to save your real exam schedule.",
+        "Use the top-right toggle to switch between Day and Night."
+    )
+    routeKey == "exams" -> listOf(
+        "This is your Dashboard — your next exam countdown lives at the top.",
+        "Check the 7-Day Exam Load chart to spot busy study days.",
+        "Tap any day in the Next 7 Days strip to filter your exams.",
+        "Open the top-left menu sidebar to browse upcoming exams or add a new one.",
+        "Tap a card to view room, seat, notes, and reminder switches."
+    )
+    routeKey == "alerts" -> listOf(
+        "Alerts shows every 3d, 2d, 1d, and 1h reminder in time order.",
+        "Use the switches here to mute or enable any individual reminder.",
+        "Tap Test Alert to preview how notifications appear on your phone.",
+        "Make sure Exact Alarm Timing is enabled so alerts ring on time."
+    )
+    routeKey == "todo" -> listOf(
+        "This is your To-Do List — keep daily study goals simple and clear.",
+        "Type a task in the quick bar above or tap Details to set priority.",
+        "Filter between All, Active, and Done tasks anytime.",
+        "Deleted a task by mistake? Tap Undo in the snackbar right away."
+    )
+    routeKey == "folders" -> listOf(
+        "Welcome to Study Folders — group your materials by subject.",
+        "Tap New to create a folder for each exam or course.",
+        "Inside any folder you can save Notes, Formulas, Links, and Checklists.",
+        "Web links validate automatically and open safely in your browser."
+    )
+    routeKey == "settings" -> listOf(
+        "In Settings you can switch Day, Night, or Auto theme modes.",
+        "Pick from 6 dynamic color palettes to tint the whole app.",
+        "Check Alert Delivery Health to keep notifications working smoothly.",
+        "You can turn me on or off anytime using the Study Cat switch here."
+    )
+    routeKey.startsWith("exam_detail") -> listOf(
+        "Exam Detail keeps your room, seat, and notes together in one spot.",
+        "Toggle 3d, 2d, 1d, or 1h reminders individually with exact ring times.",
+        "Tap Edit to change details, or Mark Complete when the exam is done."
+    )
+    routeKey.startsWith("add_edit") -> listOf(
+        "Add your exam title, subject, date, and start time here.",
+        "Preview all four alert times before tapping Save."
+    )
+    else -> listOf(
+        "Tap me anytime for a helpful tip about this page.",
+        "Stay steady — small review sessions add up fast."
+    )
+}
 
 /**
- * Full-screen non-blocking overlay featuring Mochi, a kawaii anime cat that runs back
- * and forth across the lower screen edge and pops up encouraging speech bubbles right
- * from her mouth. Only the cat sprite itself handles taps so the UI behind stays responsive.
+ * Full-screen non-blocking overlay featuring Mochi, a kawaii anime cat that roams freely
+ * across the entire screen and pops up route-specific English tips straight from her mouth.
+ * Only the cat sprite itself handles taps so the UI behind stays responsive.
  */
 @Composable
 fun RunningAnimeCatOverlay(
     enabled: Boolean,
+    routeKey: String = "exams",
     bottomPadding: Dp = 12.dp,
     dynamicMessage: String? = null,
     modifier: Modifier = Modifier
@@ -103,22 +146,34 @@ fun RunningAnimeCatOverlay(
     val scarfColor = if (isDark) palette.darkPrimary else palette.lightPrimary
     val bellGold = Color(0xFFFFCA4F)
 
-    val messagePool = remember(dynamicMessage) {
+    val messagePool = remember(routeKey, dynamicMessage) {
+        val routeTips = messagesForRoute(routeKey)
         if (!dynamicMessage.isNullOrBlank()) {
             buildList {
                 add(dynamicMessage)
-                addAll(DefaultCatMessages)
+                addAll(routeTips)
             }
         } else {
-            DefaultCatMessages
+            routeTips
         }
     }
 
     var facingRight by remember { mutableStateOf(true) }
     var isRunning by remember { mutableStateOf(true) }
     var showBubble by remember { mutableStateOf(false) }
-    var messageIndex by remember { mutableIntStateOf(0) }
+    var messageIndex by remember(routeKey) { mutableIntStateOf(0) }
     var tapToken by remember { mutableIntStateOf(0) }
+
+    // Briefly introduce each newly opened page in English
+    LaunchedEffect(routeKey, enabled) {
+        if (enabled) {
+            delay(450L)
+            messageIndex = 0
+            showBubble = true
+            delay(2800L)
+            showBubble = false
+        }
+    }
 
     val xFraction = remember { Animatable(0.10f) }
     val yFraction = remember { Animatable(0.78f) }

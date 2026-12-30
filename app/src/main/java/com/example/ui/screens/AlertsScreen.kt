@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ReminderStage
 import com.example.data.ScheduledAlertItem
+import com.example.ui.components.EndOfPageFooter
 import com.example.ui.components.ExamDateFormatters
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.components.stagePaletteFor
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -72,14 +80,21 @@ fun AlertsScreen(
     }
     val later = activeUpcoming.filter { it.triggerTimeMillis - nowMillis > TimeUnit.DAYS.toMillis(7) }
 
+    val listState = rememberLazyListState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(listState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
+                .widthIn(max = 720.dp)
+                .smoothEndBounceOverscroll(endBounce),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -266,6 +281,18 @@ fun AlertsScreen(
                         )
                     }
                 }
+            }
+
+            item(key = "alerts_end_of_page") {
+                EndOfPageFooter(
+                    isAtEnd = isAtEnd,
+                    endPulseTick = endBounce.bottomPulseTick,
+                    title = "End of alerts",
+                    subtitle = "No more scheduled reminders below",
+                    onScrollToTop = if (listState.canScrollBackward) {
+                        { scrollScope.launch { listState.animateScrollToItem(0) } }
+                    } else null
+                )
             }
         }
     }

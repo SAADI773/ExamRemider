@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.supabase.SupabaseClient
 import com.example.data.supabase.SupabaseSession
+import com.example.security.SecureSessionStorage
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,7 @@ class LocalExamRepository(
 ) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val secureSessionStorage = SecureSessionStorage(context.applicationContext)
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val isSupabaseConfigured: Boolean
@@ -609,7 +611,16 @@ class LocalExamRepository(
     }
 
     private fun loadSupabaseSession(): SupabaseSession? {
-        val raw = safeGetString(KEY_SUPABASE_SESSION) ?: return null
+        // One-time migration: move any legacy plaintext token into encrypted storage and delete plaintext copy
+        val legacyRaw = safeGetString(KEY_SUPABASE_SESSION)
+        val raw = if (!legacyRaw.isNullOrBlank()) {
+            secureSessionStorage.save(legacyRaw)
+            prefs.edit().remove(KEY_SUPABASE_SESSION).apply()
+            legacyRaw
+        } else {
+            secureSessionStorage.load()
+        } ?: return null
+
         return try {
             val obj = JSONObject(raw)
             val userId = obj.optString("userId")
@@ -626,6 +637,7 @@ class LocalExamRepository(
                 expiresAtMillis = obj.optLong("expiresAtMillis", 0L)
             )
         } catch (_: Exception) {
+            secureSessionStorage.clear()
             null
         }
     }
@@ -641,11 +653,13 @@ class LocalExamRepository(
             put("refreshToken", session.refreshToken)
             put("expiresAtMillis", session.expiresAtMillis)
         }
-        prefs.edit().putString(KEY_SUPABASE_SESSION, obj.toString()).apply()
+        secureSessionStorage.save(obj.toString())
+        prefs.edit().remove(KEY_SUPABASE_SESSION).apply()
     }
 
     private fun clearSupabaseSession() {
         _supabaseSession.value = null
+        secureSessionStorage.clear()
         prefs.edit().remove(KEY_SUPABASE_SESSION).apply()
     }
 

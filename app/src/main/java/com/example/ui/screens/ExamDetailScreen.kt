@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,10 +63,15 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Exam
 import com.example.data.ReminderStage
 import com.example.ui.components.CountdownArcCanvas
+import com.example.ui.components.EndOfPageFooter
 import com.example.ui.components.ExamDateFormatters
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
 import com.example.ui.components.stagePaletteFor
 import com.example.ui.components.subjectIconFor
 import com.example.ui.components.urgencyColorFor
+import kotlinx.coroutines.launch
 
 @Composable
 fun ExamDetailScreen(
@@ -85,6 +91,11 @@ fun ExamDetailScreen(
     val remaining = (exam.examTimeMillis - nowMillis).coerceAtLeast(0L)
     val accent = if (exam.completed) MaterialTheme.colorScheme.onSurfaceVariant else urgencyColorFor(remaining)
 
+    val scrollState = rememberScrollState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(scrollState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -93,8 +104,9 @@ fun ExamDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .smoothEndBounceOverscroll(endBounce)
+                .verticalScroll(scrollState)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Top bar
@@ -430,7 +442,15 @@ fun ExamDetailScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            EndOfPageFooter(
+                isAtEnd = isAtEnd,
+                endPulseTick = endBounce.bottomPulseTick,
+                title = "End of exam details",
+                subtitle = "No more details below",
+                onScrollToTop = if (scrollState.canScrollBackward) {
+                    { scrollScope.launch { scrollState.animateScrollTo(0) } }
+                } else null
+            )
         }
     }
 

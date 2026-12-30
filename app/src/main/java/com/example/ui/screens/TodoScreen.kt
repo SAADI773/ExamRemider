@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +74,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.SubjectCategory
 import com.example.data.TodoItem
 import com.example.data.TodoPriority
+import com.example.ui.components.EndOfPageFooter
+import com.example.ui.components.rememberEndBounceController
+import com.example.ui.components.rememberIsAtScrollEnd
+import com.example.ui.components.smoothEndBounceOverscroll
+import kotlinx.coroutines.launch
 
 private enum class TodoFilter(val label: String) {
     ALL("All"),
@@ -111,14 +118,21 @@ fun TodoScreen(
         }
     }
 
+    val listState = rememberLazyListState()
+    val endBounce = rememberEndBounceController()
+    val isAtEnd by rememberIsAtScrollEnd(listState)
+    val scrollScope = rememberCoroutineScope()
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
+                .widthIn(max = 680.dp)
+                .smoothEndBounceOverscroll(endBounce),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -363,6 +377,18 @@ fun TodoScreen(
                         onDelete = { onDeleteTodo(item.id) }
                     )
                 }
+            }
+
+            item(key = "todo_end_of_page") {
+                EndOfPageFooter(
+                    isAtEnd = isAtEnd,
+                    endPulseTick = endBounce.bottomPulseTick,
+                    title = "End of To-Do list",
+                    subtitle = "No more study tasks below",
+                    onScrollToTop = if (listState.canScrollBackward) {
+                        { scrollScope.launch { listState.animateScrollToItem(0) } }
+                    } else null
+                )
             }
         }
     }

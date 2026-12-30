@@ -1,6 +1,7 @@
 package com.example.data.supabase
 
 import com.example.BuildConfig
+import com.example.security.SecurityValidators
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -22,8 +23,8 @@ object SupabaseConfig {
                 return null
             }
             val parsed = candidate.toHttpUrlOrNull() ?: return null
-            // Enforce HTTPS for all cloud traffic and reject non-public schemes
-            if (parsed.scheme != "https" || parsed.host.isBlank()) return null
+            // Enforce public HTTPS only; reject userinfo, loopback, link-local, and private IPs
+            if (!SecurityValidators.isSafePublicHttpsHttpUrl(parsed)) return null
             return parsed
         }
 

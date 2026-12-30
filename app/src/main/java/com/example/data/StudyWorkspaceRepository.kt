@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.security.SecurityValidators
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -183,10 +184,9 @@ class StudyWorkspaceRepository(context: Context) {
         }
         val cleanUrl = draft.url.trim()
         if (draft.type == MaterialType.LINK && cleanUrl.isNotEmpty() &&
-            !cleanUrl.startsWith("http://", ignoreCase = true) &&
-            !cleanUrl.startsWith("https://", ignoreCase = true)
+            !SecurityValidators.isSafeExternalHttpsUrl(cleanUrl)
         ) {
-            return Result.failure(IllegalArgumentException("Links must start with https:// or http://"))
+            return Result.failure(IllegalArgumentException("Please enter a valid public https:// link."))
         }
         val item = draft.copy(
             id = "mat_${UUID.randomUUID().toString().take(10)}",
@@ -401,11 +401,14 @@ class StudyWorkspaceRepository(context: Context) {
                     val list = buildList {
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id")
+                            val title = obj.optString("title")
+                            if (id.isBlank() || title.isBlank()) continue
                             add(
                                 TodoItem(
-                                    id = obj.optString("id"),
+                                    id = id,
                                     accountId = accountId,
-                                    title = obj.optString("title"),
+                                    title = title,
                                     notes = obj.optString("notes"),
                                     subjectKey = obj.optString("subjectKey", SubjectCategory.GENERAL.key),
                                     priority = TodoPriority.fromKey(obj.optString("priority")),
@@ -456,11 +459,14 @@ class StudyWorkspaceRepository(context: Context) {
                     val list = buildList {
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id")
+                            val name = obj.optString("name")
+                            if (id.isBlank() || name.isBlank()) continue
                             add(
                                 StudyFolder(
-                                    id = obj.optString("id"),
+                                    id = id,
                                     accountId = accountId,
-                                    name = obj.optString("name"),
+                                    name = name,
                                     description = obj.optString("description"),
                                     subjectKey = obj.optString("subjectKey", SubjectCategory.GENERAL.key),
                                     createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
@@ -505,12 +511,15 @@ class StudyWorkspaceRepository(context: Context) {
                     val list = buildList {
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id")
+                            val title = obj.optString("title")
+                            if (id.isBlank() || title.isBlank()) continue
                             add(
                                 StudyMaterial(
-                                    id = obj.optString("id"),
+                                    id = id,
                                     folderId = obj.optString("folderId"),
                                     accountId = accountId,
-                                    title = obj.optString("title"),
+                                    title = title,
                                     type = MaterialType.fromKey(obj.optString("type")),
                                     content = obj.optString("content"),
                                     url = obj.optString("url"),

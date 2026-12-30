@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
@@ -55,13 +57,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import kotlinx.coroutines.launch
 import com.example.data.Exam
 import com.example.data.ReminderStage
 import com.example.data.SubjectCategory
@@ -125,54 +131,119 @@ fun AddEditExamScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val now = System.currentTimeMillis()
     val durations = listOf(30, 45, 60, 90, 120, 180)
 
-    Box(
+    val submitExam: () -> Unit = {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) {
+            titleError = "Please enter an exam title"
+            scope.launch { scrollState.animateScrollTo(0) }
+        } else {
+            focusManager.clearFocus()
+            val draft = (existingExam ?: Exam()).copy(
+                title = trimmed,
+                courseCode = courseCode.trim(),
+                subjectKey = subjectKey,
+                examTimeMillis = examTimeMillis,
+                durationMinutes = durationMinutes,
+                room = room.trim(),
+                seat = seat.trim(),
+                notes = notes.trim(),
+                remind3Days = remind3d,
+                remind2Days = remind2d,
+                remind1Day = remind1d,
+                remind1Hour = remind1h
+            )
+            onSave(draft)
+        }
+    }
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter
+            .navigationBarsPadding()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        // Fixed Top Bar with always-visible Save action
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Top Bar
-            Row(
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                contentAlignment = Alignment.Center
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("form_back_button")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back"
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("form_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isEdit) "Edit Exam" else "Schedule Exam",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (isEdit) "Edit Exam" else "Schedule Exam",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("form_close_x_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close editor"
-                    )
+                    TextButton(
+                        onClick = submitExam,
+                        enabled = !isSaving,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("form_top_save_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isEdit) "Update" else "Save",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("form_close_x_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close editor"
+                        )
+                    }
                 }
             }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        // Scrollable form content
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
 
             // Core info card
             Surface(
@@ -473,52 +544,57 @@ fun AddEditExamScreen(
                     .testTag("exam_notes_input")
             )
 
-            // Save button
-            Button(
-                onClick = {
-                    val trimmed = title.trim()
-                    if (trimmed.isEmpty()) {
-                        titleError = "Please enter an exam title"
-                        return@Button
-                    }
-                    val draft = (existingExam ?: Exam()).copy(
-                        title = trimmed,
-                        courseCode = courseCode.trim(),
-                        subjectKey = subjectKey,
-                        examTimeMillis = examTimeMillis,
-                        durationMinutes = durationMinutes,
-                        room = room.trim(),
-                        seat = seat.trim(),
-                        notes = notes.trim(),
-                        remind3Days = remind3d,
-                        remind2Days = remind2d,
-                        remind1Day = remind1d,
-                        remind1Hour = remind1h
-                    )
-                    onSave(draft)
-                },
-                enabled = !isSaving,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("save_exam_button")
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.5.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Text(
-                    text = if (isEdit) "Update Exam & Alerts" else "Save Exam & Schedule Alerts",
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
-            Spacer(modifier = Modifier.height(24.dp))
+        // Sticky always-visible bottom Save Bar
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Button(
+                        onClick = submitExam,
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("save_exam_button")
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.5.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (isEdit) "Update Exam & Go Home" else "Save Exam & Schedule Alerts",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
         }
     }
 

@@ -33,18 +33,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -85,6 +86,7 @@ import com.example.ui.ExamViewModel
 import com.example.ui.UiState
 import com.example.ui.components.PageIntroOverlay
 import com.example.ui.components.StarterSplashScreen
+import com.example.ui.components.UpcomingExamsDrawerContent
 import com.example.ui.screens.AddEditExamScreen
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.ExamDetailScreen
@@ -401,6 +403,13 @@ private fun AuthenticatedShell(
     }
     val showIntroOverlay = activeIntro.key !in seenIntros
 
+    val upcomingForDrawer = remember(allExams, nowMillis / 60_000L) {
+        allExams.filter {
+            !it.completed && (it.examTimeMillis > nowMillis || it.isInProgress(nowMillis))
+        }.sortedBy { it.examTimeMillis }
+    }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
     val handleSignOut: () -> Unit = {
         if (!account.isDemo) {
             ExamAlarmScheduler.cancelAllAlarms(context)
@@ -408,61 +417,60 @@ private fun AuthenticatedShell(
         repository.signOut()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWide = maxWidth >= 600.dp
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = showChrome,
+        drawerContent = {
+            UpcomingExamsDrawerContent(
+                upcomingExams = upcomingForDrawer,
+                nowMillis = nowMillis,
+                currentTab = currentTab,
+                isDemoMode = account.isDemo,
+                onClose = { scope.launch { drawerState.close() } },
+                onSelectExam = { examId ->
+                    scope.launch { drawerState.close() }
+                    destination = AppDestination.ExamDetail(examId)
+                },
+                onAddExamClick = {
+                    scope.launch { drawerState.close() }
+                    destination = AppDestination.AddEditExam(null)
+                },
+                onSelectTab = { tab ->
+                    scope.launch { drawerState.close() }
+                    destination = AppDestination.Tabs
+                    currentTab = tab
+                }
+            )
+        }
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isWide = maxWidth >= 600.dp
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (isWide && showChrome) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        AppTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                icon = { TabIcon(tab, selected) },
-                                label = { Text(tab.label) },
-                                modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
-                            )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (isWide && showChrome) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            AppTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    icon = { TabIcon(tab, selected) },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
-                }
 
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                    floatingActionButton = {
-                        AnimatedVisibility(
-                            visible = showChrome && currentTab == AppTab.EXAMS,
-                            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f),
-                            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f)
-                        ) {
-                            ExtendedFloatingActionButton(
-                                onClick = { destination = AppDestination.AddEditExam(null) },
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                shape = RoundedCornerShape(18.dp),
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null
-                                    )
-                                },
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.add_exam),
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                },
-                                modifier = Modifier.testTag("fab_add_exam")
-                            )
-                        }
-                    },
-                    bottomBar = {
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        bottomBar = {
                         if (!isWide && showChrome) {
                             NavigationBar(
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -621,7 +629,11 @@ private fun AuthenticatedShell(
                                             onSelectDayKey = viewModel::selectDayKey,
                                             onClearAllFilters = viewModel::clearAllFilters,
                                             onRetryLoad = viewModel::retryLoad,
-                                            onRestoreDemoData = viewModel::restoreDemoExams
+                                            onRestoreDemoData = viewModel::restoreDemoExams,
+                                            onOpenSidebar = { scope.launch { drawerState.open() } },
+                                            accountEmail = account.email,
+                                            isCloudBacked = account.isCloudBacked,
+                                            onOpenSettings = { currentTab = AppTab.SETTINGS }
                                         )
 
                                         AppTab.ALERTS -> AlertsScreen(
@@ -750,8 +762,9 @@ private fun AuthenticatedShell(
                                             }
                                         },
                                         onSave = { draft ->
-                                            viewModel.saveExam(draft) { savedId ->
-                                                destination = AppDestination.ExamDetail(savedId)
+                                            viewModel.saveExam(draft) { _ ->
+                                                currentTab = AppTab.EXAMS
+                                                destination = AppDestination.Tabs
                                             }
                                         }
                                     )
@@ -778,6 +791,7 @@ private fun AuthenticatedShell(
                 }
             )
         }
+    }
     }
 }
 

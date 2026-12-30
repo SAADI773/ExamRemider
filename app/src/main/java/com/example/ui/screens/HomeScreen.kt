@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -46,20 +47,27 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -134,12 +142,17 @@ fun HomeScreen(
     },
     onRetryLoad: () -> Unit = {},
     onRestoreDemoData: () -> Unit = {},
+    onOpenSidebar: () -> Unit = {},
+    accountEmail: String = "",
+    isCloudBacked: Boolean = false,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var dismissNotifBanner by rememberSaveable { mutableStateOf(false) }
     var dismissUrgentBanner by rememberSaveable { mutableStateOf(false) }
     var dismissDemoBanner by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteExam by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAccountMenu by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -275,20 +288,231 @@ fun HomeScreen(
                         start = 16.dp,
                         end = 16.dp,
                         top = 12.dp,
-                        bottom = 104.dp
+                        bottom = 28.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Header
+                    // Header with balanced top utility bar + full-width title
                     item(key = "header") {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    IconButton(
+                                        onClick = onOpenSidebar,
+                                        modifier = Modifier.testTag("home_open_sidebar_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Open upcoming exams sidebar",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        IconButton(
+                                            onClick = onToggleTheme,
+                                            modifier = Modifier.testTag("home_theme_toggle_button")
+                                        ) {
+                                            AnimatedContent(
+                                                targetState = isDarkTheme,
+                                                transitionSpec = {
+                                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.7f)) togetherWith
+                                                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.7f))
+                                                },
+                                                label = "theme_toggle_icon"
+                                            ) { dark ->
+                                                Icon(
+                                                    imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                                    contentDescription = if (dark) "Switch to Day theme" else "Switch to Night theme",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Demo Account / Profile dropdown menu replacing Exit X
+                                    Box {
+                                        val accountLabel = when {
+                                            isDemoMode -> "Demo Account"
+                                            greetingName.isNotBlank() -> greetingName
+                                            else -> "Account"
+                                        }
+                                        val accountSubtitle = when {
+                                            isDemoMode -> "Interactive Sandbox"
+                                            isCloudBacked -> "Supabase Cloud"
+                                            else -> "Local Profile"
+                                        }
+                                        Surface(
+                                            color = if (isDemoMode) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            },
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isDemoMode) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                }
+                                            ),
+                                            onClick = { showAccountMenu = true },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("home_account_menu_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isDemoMode) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.primaryContainer
+                                                            }
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Person,
+                                                        contentDescription = null,
+                                                        tint = if (isDemoMode) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        },
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = accountLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (isDemoMode) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                    contentDescription = "Open account menu",
+                                                    tint = if (isDemoMode) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = showAccountMenu,
+                                            onDismissRequest = { showAccountMenu = false },
+                                            modifier = Modifier.widthIn(min = 210.dp)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = accountLabel,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                if (accountEmail.isNotBlank()) {
+                                                    Text(
+                                                        text = accountEmail,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    text = accountSubtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                            DropdownMenuItem(
+                                                text = { Text("Settings") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Settings,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showAccountMenu = false
+                                                    onOpenSettings()
+                                                },
+                                                modifier = Modifier.testTag("home_account_settings_item")
+                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "Log out",
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showAccountMenu = false
+                                                    onExitDemo()
+                                                },
+                                                modifier = Modifier.testTag("home_account_logout_item")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     text = headerEyebrow.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
@@ -308,71 +532,6 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    IconButton(
-                                        onClick = onToggleTheme,
-                                        modifier = Modifier.testTag("home_theme_toggle_button")
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = isDarkTheme,
-                                            transitionSpec = {
-                                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.7f)) togetherWith
-                                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.7f))
-                                            },
-                                            label = "theme_toggle_icon"
-                                        ) { dark ->
-                                            Icon(
-                                                imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                                contentDescription = if (dark) "Switch to Day theme" else "Switch to Night theme",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                if (isDemoMode) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(999.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                        ),
-                                        onClick = onExitDemo,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("home_demo_exit_chip")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "Exit",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Exit demo account",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                     }

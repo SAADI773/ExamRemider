@@ -29,6 +29,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -36,7 +39,9 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,11 +63,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ReminderStage
+import com.example.data.SyncStatus
 import com.example.data.UserPreferences
 import com.example.ui.components.stagePaletteFor
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamThemeTokens
 import com.example.ui.theme.ThemeMode
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun SettingsScreen(
@@ -85,6 +93,11 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit = {},
     onAccentPaletteChange: (AppAccentPalette) -> Unit = {},
     onReplayGuides: () -> Unit = {},
+    isCloudBacked: Boolean = false,
+    isSupabaseConfigured: Boolean = false,
+    syncStatus: SyncStatus = SyncStatus.LocalOnly,
+    onSyncNow: () -> Unit = {},
+    onTestSupabaseConnection: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val resolvedName = displayName.takeIf { it.isNotBlank() } ?: "Student Account"
@@ -173,13 +186,33 @@ fun SettingsScreen(
                                 )
                             }
                             Text(
-                                text = if (isDemoMode) "Demo preview (changes not synced)" else "Local profile · Cloud sync coming in Phase 2",
+                                text = when {
+                                    isDemoMode -> "Demo preview (changes not synced)"
+                                    isCloudBacked -> "Supabase cloud sync active"
+                                    else -> "Local profile (offline)"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isDemoMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                color = when {
+                                    isDemoMode -> MaterialTheme.colorScheme.primary
+                                    isCloudBacked -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                     }
                 }
+            }
+
+            // Supabase Cloud Sync
+            item(key = "supabase_sync_card") {
+                SupabaseSyncCard(
+                    isSupabaseConfigured = isSupabaseConfigured,
+                    isCloudBacked = isCloudBacked,
+                    isDemoMode = isDemoMode,
+                    syncStatus = syncStatus,
+                    onSyncNow = onSyncNow,
+                    onTestConnection = onTestSupabaseConnection
+                )
             }
 
             // Appearance: Day/Night Toggle & Multiple Color Selection
@@ -654,3 +687,175 @@ private fun HealthRow(
         }
     }
 }
+
+@Composable
+private fun SupabaseSyncCard(
+    isSupabaseConfigured: Boolean,
+    isCloudBacked: Boolean,
+    isDemoMode: Boolean,
+    syncStatus: SyncStatus,
+    onSyncNow: () -> Unit,
+    onTestConnection: () -> Unit
+) {
+    val isSyncing = syncStatus is SyncStatus.Syncing
+    val (statusLabel, statusTint, statusIcon) = when {
+        !isSupabaseConfigured -> Triple(
+            "Local-only",
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            Icons.Rounded.CloudOff
+        )
+        syncStatus is SyncStatus.Syncing -> Triple(
+            "Syncing…",
+            MaterialTheme.colorScheme.primary,
+            Icons.Rounded.CloudSync
+        )
+        syncStatus is SyncStatus.Synced -> {
+            val formatted = runCatching {
+                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(syncStatus.lastSyncedAtMillis))
+            }.getOrDefault("just now")
+            Triple(
+                "Synced · $formatted",
+                MaterialTheme.colorScheme.secondary,
+                Icons.Rounded.CloudDone
+            )
+        }
+        syncStatus is SyncStatus.Error -> Triple(
+            "Sync error",
+            MaterialTheme.colorScheme.error,
+            Icons.Rounded.WarningAmber
+        )
+        syncStatus is SyncStatus.Ready -> Triple(
+            "Ready",
+            MaterialTheme.colorScheme.primary,
+            Icons.Rounded.CloudDone
+        )
+        else -> Triple(
+            if (isCloudBacked) "Ready" else "Local profile",
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            Icons.Rounded.CloudOff
+        )
+    }
+
+    val helperText = when {
+        !isSupabaseConfigured ->
+            "Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets (or GitHub Secrets) to enable cloud backup and sync."
+        isDemoMode ->
+            "Demo exams stay in memory only. Sign in with a Supabase cloud account to sync."
+        !isCloudBacked ->
+            "Supabase is configured! Sign out and choose a cloud account to sync exams across devices."
+        syncStatus is SyncStatus.Error ->
+            syncStatus.message
+        else ->
+            "Exams and preferences sync securely with Supabase Postgres and Row Level Security."
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = statusIcon,
+                        contentDescription = null,
+                        tint = statusTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Supabase Cloud Sync",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    color = statusTint.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusTint,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (syncStatus is SyncStatus.Error) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onSyncNow,
+                    enabled = isSupabaseConfigured && isCloudBacked && !isDemoMode && !isSyncing,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_supabase_sync_button")
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sync Now", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = onTestConnection,
+                    enabled = isSupabaseConfigured && !isSyncing,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_supabase_test_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Test Link", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+

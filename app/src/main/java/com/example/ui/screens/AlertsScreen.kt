@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,9 @@ fun AlertsScreen(
                         onClick = onSendTestAlert,
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.testTag("alerts_send_test_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("alerts_send_test_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Send,
@@ -304,7 +307,9 @@ private fun PermissionActionRow(
             onClick = onClick,
             shape = RoundedCornerShape(10.dp),
             contentPadding = ButtonDefaults.TextButtonContentPadding,
-            modifier = Modifier.testTag(testTag)
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag(testTag)
         ) {
             Text(buttonLabel, style = MaterialTheme.typography.labelMedium)
         }

@@ -7,6 +7,7 @@ import com.example.data.LocalExamRepository
 import com.example.data.ReminderStage
 import com.example.data.ScheduledAlertItem
 import com.example.data.UserPreferences
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,10 +16,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 sealed interface UiState<out T> {
@@ -60,14 +64,37 @@ class ExamViewModel(
     private val _selectedFilter = MutableStateFlow(ExamFilter.UPCOMING)
     val selectedFilter: StateFlow<ExamFilter> = _selectedFilter.asStateFlow()
 
+    /** Optional YYYY-MM-DD day key selected from the 7-day calendar strip. */
+    private val _selectedDayKey = MutableStateFlow<String?>(null)
+    val selectedDayKey: StateFlow<String?> = _selectedDayKey.asStateFlow()
+
+    private val _retryTick = MutableStateFlow(0)
+
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
     private val _feedback = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val feedback: SharedFlow<String> = _feedback.asSharedFlow()
 
-    val examsState: StateFlow<UiState<List<Exam>>> = repository.observeExams(accountId)
-        .map<List<Exam>, UiState<List<Exam>>> { UiState.Success(it) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val examsState: StateFlow<UiState<List<Exam>>> = _retryTick
+        .flatMapLatest {
+            repository.observeExams(accountId)
+                .map<List<Exam>, UiState<List<Exam>>> { list ->
+                    UiState.Success(
+                        list.distinctBy { it.id }
+                            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+                    )
+                }
+                .catch { throwable ->
+                    emit(
+                        UiState.Error(
+                            throwable.message?.takeIf { it.isNotBlank() }
+                                ?: "Unexpected error while loading exams."
+                        )
+                    )
+                }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -75,6 +102,7 @@ class ExamViewModel(
         )
 
     val preferencesState: StateFlow<UserPreferences> = repository.observePreferences(accountId)
+        .catch { emit(UserPreferences(accountId = accountId)) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -85,18 +113,23 @@ class ExamViewModel(
         examsState,
         searchQuery,
         selectedFilter,
+        selectedDayKey,
         nowMillis
-    ) { state, query, filter, now ->
+    ) { state, query, filter, dayKey, now ->
         val all = (state as? UiState.Success)?.data ?: return@combine emptyList()
         val weekEnd = now + TimeUnit.DAYS.toMillis(7)
         val trimmed = query.trim().lowercase()
 
         all.filter { exam ->
-            val matchesFilter = when (filter) {
-                ExamFilter.ALL -> true
-                ExamFilter.UPCOMING -> !exam.completed && exam.examTimeMillis > now - TimeUnit.HOURS.toMillis(2)
-                ExamFilter.THIS_WEEK -> !exam.completed && exam.examTimeMillis in (now - TimeUnit.HOURS.toMillis(2))..weekEnd
-                ExamFilter.COMPLETED -> exam.completed || exam.examTimeMillis <= now - TimeUnit.HOURS.toMillis(2)
+            val inProgress = exam.isInProgress(now)
+            val isActiveUpcoming = !exam.completed && (exam.examTimeMillis > now || inProgress)
+            val matchesFilter = when {
+                dayKey != null -> dayKeyOf(exam.examTimeMillis) == dayKey
+                filter == ExamFilter.ALL -> true
+                filter == ExamFilter.UPCOMING -> isActiveUpcoming
+                filter == ExamFilter.THIS_WEEK -> isActiveUpcoming && exam.examTimeMillis <= weekEnd
+                filter == ExamFilter.COMPLETED -> !isActiveUpcoming
+                else -> true
             }
             val matchesQuery = trimmed.isEmpty() ||
                 exam.title.lowercase().contains(trimmed) ||
@@ -156,18 +189,38 @@ class ExamViewModel(
     }
 
     fun selectFilter(filter: ExamFilter) {
+        _selectedDayKey.value = null
         _selectedFilter.value = filter
+    }
+
+    fun selectDayKey(dayKey: String?) {
+        _selectedDayKey.value = if (_selectedDayKey.value == dayKey) null else dayKey
+    }
+
+    fun clearAllFilters() {
+        _searchQuery.value = ""
+        _selectedDayKey.value = null
+        _selectedFilter.value = ExamFilter.UPCOMING
+    }
+
+    fun retryLoad() {
+        _retryTick.value += 1
     }
 
     fun saveExam(draft: Exam, onSaved: (String) -> Unit) {
         if (_isSaving.value) return
         _isSaving.value = true
-        val result = if (draft.id.isBlank()) {
-            repository.createExam(accountId, draft)
-        } else {
-            repository.updateExam(accountId, draft).map { draft.id }
+        val result = try {
+            if (draft.id.isBlank()) {
+                repository.createExam(accountId, draft)
+            } else {
+                repository.updateExam(accountId, draft).map { draft.id }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            _isSaving.value = false
         }
-        _isSaving.value = false
         result.onSuccess { savedId ->
             _feedback.tryEmit(
                 if (draft.id.isBlank()) "Exam scheduled with your selected alerts"
@@ -180,7 +233,8 @@ class ExamViewModel(
     }
 
     fun toggleReminderStage(examId: String, stage: ReminderStage, enabled: Boolean) {
-        repository.toggleReminderStage(accountId, examId, stage, enabled)
+        runCatching { repository.toggleReminderStage(accountId, examId, stage, enabled) }
+            .getOrElse { Result.failure(it) }
             .onSuccess {
                 val stateWord = if (enabled) "enabled" else "muted"
                 _feedback.tryEmit("${stage.fullLabel} alert $stateWord")
@@ -191,7 +245,8 @@ class ExamViewModel(
     }
 
     fun toggleCompleted(examId: String, completed: Boolean) {
-        repository.toggleCompleted(accountId, examId, completed)
+        runCatching { repository.toggleCompleted(accountId, examId, completed) }
+            .getOrElse { Result.failure(it) }
             .onSuccess {
                 _feedback.tryEmit(
                     if (completed) "Marked complete — alerts paused"
@@ -203,10 +258,17 @@ class ExamViewModel(
             }
     }
 
-    fun deleteExam(examId: String, onDeleted: () -> Unit) {
-        repository.deleteExam(accountId, examId)
+    fun deleteExam(
+        examId: String,
+        emitRemovedFeedback: Boolean = true,
+        onDeleted: () -> Unit
+    ) {
+        runCatching { repository.deleteExam(accountId, examId) }
+            .getOrElse { Result.failure(it) }
             .onSuccess {
-                _feedback.tryEmit("Exam removed")
+                if (emitRemovedFeedback) {
+                    _feedback.tryEmit("Exam removed")
+                }
                 onDeleted()
             }
             .onFailure { error ->
@@ -214,15 +276,43 @@ class ExamViewModel(
             }
     }
 
+    fun restoreExam(exam: Exam) {
+        runCatching { repository.restoreExam(accountId, exam) }
+            .getOrElse { Result.failure(it) }
+            .onSuccess { _feedback.tryEmit("Restored \"${exam.title}\"") }
+            .onFailure { _feedback.tryEmit(it.message ?: "Could not restore exam") }
+    }
+
+    fun restoreDemoExams() {
+        runCatching { repository.restoreDemoExams() }
+            .getOrElse { Result.failure(it) }
+            .onSuccess { count ->
+                clearAllFilters()
+                _feedback.tryEmit("Demo schedule restored ($count sample exams)")
+            }
+            .onFailure { _feedback.tryEmit("Could not restore demo exams") }
+    }
+
     fun updateDefaultPreferences(prefs: UserPreferences) {
-        repository.saveDefaultPreferences(accountId, prefs)
+        runCatching { repository.saveDefaultPreferences(accountId, prefs) }
     }
 
     fun emitFeedback(message: String) {
         _feedback.tryEmit(message)
     }
 
-    private companion object {
-        const val STOP_TIMEOUT_MILLIS = 5000L
+    companion object {
+        private const val STOP_TIMEOUT_MILLIS = 5000L
+
+        fun dayKeyOf(millis: Long): String {
+            if (millis <= 0L) return ""
+            return runCatching {
+                val cal = Calendar.getInstance().apply { timeInMillis = millis }
+                val y = cal.get(Calendar.YEAR)
+                val m = cal.get(Calendar.MONTH) + 1
+                val d = cal.get(Calendar.DAY_OF_MONTH)
+                "%04d-%02d-%02d".format(y, m, d)
+            }.getOrDefault("")
+        }
     }
 }

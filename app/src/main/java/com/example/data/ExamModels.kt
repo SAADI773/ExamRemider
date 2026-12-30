@@ -119,6 +119,19 @@ data class Exam(
             isStageEnabled(stage) && stage.triggerTimeMillis(examTimeMillis) > nowMillis
         }
     }
+
+    fun nextUpcomingStage(nowMillis: Long): ReminderStage? {
+        if (completed || examTimeMillis <= nowMillis) return null
+        return ReminderStage.entries
+            .filter { stage -> isStageEnabled(stage) && stage.triggerTimeMillis(examTimeMillis) > nowMillis }
+            .minByOrNull { stage -> stage.triggerTimeMillis(examTimeMillis) }
+    }
+
+    fun isInProgress(nowMillis: Long): Boolean {
+        if (completed || examTimeMillis <= 0L) return false
+        val safeDurationMillis = TimeUnit.MINUTES.toMillis(durationMinutes.coerceAtLeast(15).toLong())
+        return nowMillis in examTimeMillis..(examTimeMillis + safeDurationMillis)
+    }
 }
 
 data class UserPreferences(
@@ -135,6 +148,7 @@ data class LocalAccount(
     val email: String,
     val department: String = "",
     val isDemo: Boolean = false,
+    val isCloudBacked: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -205,7 +219,7 @@ enum class PageIntroId(
         highlights = listOf(
             "Live Day / Night / Auto theme switcher",
             "6 hand-picked color themes that tint the entire app",
-            "Local profile controls · Cloud sync arrives in Phase 2"
+            "Optional Supabase cloud sync with offline-first fallback"
         )
     )
 }

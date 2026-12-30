@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
@@ -159,8 +160,18 @@ fun AddEditExamScreen(
                 Text(
                     text = if (isEdit) "Edit Exam" else "Schedule Exam",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("form_close_x_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close editor"
+                    )
+                }
             }
 
             // Core info card
@@ -512,10 +523,12 @@ fun AddEditExamScreen(
     }
 
     if (showDatePicker) {
+        val safeMillis = examTimeMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
         val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            val localCal = Calendar.getInstance().apply { timeInMillis = examTimeMillis }
+            val localCal = Calendar.getInstance().apply { timeInMillis = safeMillis }
+            val safeYear = localCal.get(Calendar.YEAR).coerceIn(1970, 2099)
             set(
-                localCal.get(Calendar.YEAR),
+                safeYear,
                 localCal.get(Calendar.MONTH),
                 localCal.get(Calendar.DAY_OF_MONTH),
                 12, 0, 0
@@ -555,10 +568,11 @@ fun AddEditExamScreen(
     }
 
     if (showTimePicker) {
-        val localCal = Calendar.getInstance().apply { timeInMillis = examTimeMillis }
+        val safeMillis = examTimeMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val localCal = Calendar.getInstance().apply { timeInMillis = safeMillis }
         val timePickerState = rememberTimePickerState(
-            initialHour = localCal.get(Calendar.HOUR_OF_DAY),
-            initialMinute = localCal.get(Calendar.MINUTE),
+            initialHour = localCal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23),
+            initialMinute = localCal.get(Calendar.MINUTE).coerceIn(0, 59),
             is24Hour = false
         )
         AlertDialog(

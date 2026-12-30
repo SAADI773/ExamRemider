@@ -46,8 +46,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +59,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -92,7 +95,10 @@ import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamReminderTheme
 import com.example.ui.theme.ExamThemeTokens
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val deepLinkExamId = MutableStateFlow<String?>(null)
@@ -171,6 +177,7 @@ fun ExamReminderApp(
             }
 
             RootStage.WELCOME -> {
+                val isDark = ExamThemeTokens.isDark
                 WelcomeScreen(
                     savedAccounts = savedAccounts,
                     onCreateAccount = { name, email, dept ->
@@ -184,6 +191,17 @@ fun ExamReminderApp(
                     },
                     onTryDemo = {
                         repository.enterDemoAccount()
+                    },
+                    isDarkTheme = isDark,
+                    onToggleTheme = {
+                        repository.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
+                    },
+                    isSupabaseConfigured = repository.isSupabaseConfigured,
+                    onSupabaseSignUp = { name, email, password, dept ->
+                        repository.signUpWithSupabase(name, email, password, dept)
+                    },
+                    onSupabaseSignIn = { email, password ->
+                        repository.signInWithSupabase(email, password)
                     }
                 )
             }
@@ -237,8 +255,11 @@ private fun AuthenticatedShell(
     val preferences by viewModel.preferencesState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val selectedDayKey by viewModel.selectedDayKey.collectAsStateWithLifecycle()
     val nowMillis by viewModel.nowMillis.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val syncStatus by repository.syncStatus.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(AppTab.EXAMS) }
     var destination by remember { mutableStateOf<AppDestination>(AppDestination.Tabs) }
@@ -276,21 +297,36 @@ private fun AuthenticatedShell(
     }
 
     val requestNotificationPermission: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                ExamAlarmScheduler.openNotificationSettings(context)
+            }
+        } catch (_: Exception) {
             ExamAlarmScheduler.openNotificationSettings(context)
         }
     }
 
-    // Ask once for notification permission on real local accounts (never interrupt demo preview)
-    LaunchedEffect(account.isDemo) {
-        if (!account.isDemo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val homeIntroSeen = PageIntroId.HOME.key in seenIntros
+
+    // Ask once for notification permission on real local accounts after the first-time intro closes
+    LaunchedEffect(account.isDemo, homeIntroSeen) {
+        if (!account.isDemo && homeIntroSeen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
-    // Keep real AlarmManager alarms synced for local student accounts; preview counts only for Demo
+    // Automatically sync cloud-backed accounts with Supabase when entering the shell
+    LaunchedEffect(account.id, account.isCloudBacked) {
+        if (account.isCloudBacked && repository.isSupabaseConfigured) {
+            repository.syncWithSupabase()
+        }
+    }
+
+    // Keep real AlarmManager alarms synced off the main thread for local student accounts
     LaunchedEffect(examsState, account.isDemo) {
         if (examsState is UiState.Success) {
             val exams = (examsState as UiState.Success<List<Exam>>).data
@@ -298,7 +334,10 @@ private fun AuthenticatedShell(
                 val now = System.currentTimeMillis()
                 exams.sumOf { it.upcomingReminderCount(now) }
             } else {
-                ExamAlarmScheduler.syncAlarmsForExams(context, exams)
+                withContext(Dispatchers.IO) {
+                    runCatching { ExamAlarmScheduler.syncAlarmsForExams(context, exams) }
+                        .getOrDefault(0)
+                }
             }
         }
     }
@@ -543,7 +582,46 @@ private fun AuthenticatedShell(
                                                     if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
                                                 )
                                             },
-                                            greetingName = firstName
+                                            greetingName = firstName,
+                                            onOpenAlerts = { currentTab = AppTab.ALERTS },
+                                            onSendTestAlert = {
+                                                sendTestAlert(
+                                                    allExams.firstOrNull { !it.completed && it.examTimeMillis > nowMillis },
+                                                    ReminderStage.ONE_HOUR
+                                                )
+                                            },
+                                            onReplayGuides = {
+                                                repository.resetAllIntros()
+                                            },
+                                            onToggleExamCompleted = { examId, done ->
+                                                viewModel.toggleCompleted(examId, done)
+                                            },
+                                            onDeleteExam = { examId ->
+                                                val removed = allExams.firstOrNull { it.id == examId }
+                                                viewModel.deleteExam(
+                                                    examId = examId,
+                                                    emitRemovedFeedback = removed == null
+                                                ) {
+                                                    if (removed != null) {
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            val res = snackbarHostState.showSnackbar(
+                                                                message = "Removed \"${removed.title}\"",
+                                                                actionLabel = "Undo",
+                                                                duration = SnackbarDuration.Short
+                                                            )
+                                                            if (res == SnackbarResult.ActionPerformed) {
+                                                                viewModel.restoreExam(removed)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            selectedDayKey = selectedDayKey,
+                                            onSelectDayKey = viewModel::selectDayKey,
+                                            onClearAllFilters = viewModel::clearAllFilters,
+                                            onRetryLoad = viewModel::retryLoad,
+                                            onRestoreDemoData = viewModel::restoreDemoExams
                                         )
 
                                         AppTab.ALERTS -> AlertsScreen(
@@ -600,6 +678,29 @@ private fun AuthenticatedShell(
                                             onReplayGuides = {
                                                 repository.resetAllIntros()
                                                 viewModel.emitFeedback("Page guides reset — showing this page's story")
+                                            },
+                                            isCloudBacked = account.isCloudBacked,
+                                            isSupabaseConfigured = repository.isSupabaseConfigured,
+                                            syncStatus = syncStatus,
+                                            onSyncNow = {
+                                                scope.launch {
+                                                    repository.syncWithSupabase()
+                                                        .onSuccess { count ->
+                                                            viewModel.emitFeedback("Synced $count exams with Supabase")
+                                                        }
+                                                        .onFailure { err ->
+                                                            viewModel.emitFeedback(err.message ?: "Supabase sync failed")
+                                                        }
+                                                }
+                                            },
+                                            onTestSupabaseConnection = {
+                                                scope.launch {
+                                                    repository.checkSupabaseConnection()
+                                                        .onSuccess { msg -> viewModel.emitFeedback(msg) }
+                                                        .onFailure { err ->
+                                                            viewModel.emitFeedback(err.message ?: "Unable to reach Supabase")
+                                                        }
+                                                }
                                             }
                                         )
                                     }

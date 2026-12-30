@@ -2,7 +2,7 @@
 
 An Android app built with Kotlin and Jetpack Compose that keeps students calm and on schedule with automatic **4-stage exam reminders** — **3 days**, **2 days**, **1 day**, and **1 hour** before every exam.
 
-> **Current release:** Phase 1 (Local-First). Accounts, exams, reminder preferences, and themes are saved directly on your device with no sign-in backend required. Google Sign-In and Firebase Firestore cloud sync are planned for Phase 2.
+> **Current release:** Phase 1 (Local-First + Optional Supabase Backend). The app works offline out of the box, and connects automatically to **Supabase Auth & Postgres** (with Row Level Security) when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are configured in Secrets.
 
 ---
 
@@ -87,6 +87,9 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
 │       │           ├── Color.kt          # ThemeMode & 6 AppAccentPalette definitions
 │       │           └── Theme.kt          # Animated ExamReminderTheme & tokens
 │       └── res/                          # Fonts, custom launcher icon, drawables, strings
+├── supabase/
+│   └── schema.sql                        # Postgres tables, triggers, and RLS policies
+├── .env.example                          # Placeholder keys for SUPABASE_URL & SUPABASE_ANON_KEY
 ├── firebase-blueprint.json               # Preserved for Phase 2 cloud sync
 ├── firestore.rules                       # Preserved for Phase 2 cloud sync
 └── settings.gradle.kts
@@ -110,6 +113,20 @@ An Android app built with Kotlin and Jetpack Compose that keeps students calm an
    - Use the **sun/moon** button on Home for instant Day/Night switching.
    - Open **Settings → Appearance & Theme** to choose **Day / Night / Auto** and any of the 6 color palettes.
    - Tap **Replay Page Guides** anytime to view the first-time page stories again.
+
+---
+
+## Supabase Backend Setup (Optional)
+
+Exam Reminder supports optional cloud accounts, exam backup, and preference sync using **Supabase Auth** and **Postgres**.
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** in your Supabase dashboard, paste the contents of **`supabase/schema.sql`**, and click **Run**. This creates `profiles`, `exams`, and `user_preferences` tables with per-user **Row Level Security (RLS)** policies.
+3. In **Project Settings → API**, copy your **Project URL** and **anon public key** (never use your `service_role` key in the Android app).
+4. Add both keys to your environment:
+   - **AI Studio:** Open the **Secrets panel** and add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+   - **GitHub Actions CI:** Go to **Repository Settings → Secrets and variables → Actions** and add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+5. Rebuild the app. Once configured, **Create New Account** and **Sign in** default to Supabase cloud mode (with an offline local toggle still available), and **Settings → Supabase Cloud Sync** displays sync status, **Sync Now**, and **Test Link**.
 
 ---
 

@@ -2,26 +2,55 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.data.supabase.SupabaseClient
+import com.example.data.supabase.SupabaseSession
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+sealed interface SyncStatus {
+    data object LocalOnly : SyncStatus
+    data object Ready : SyncStatus
+    data object Syncing : SyncStatus
+    data class Synced(val lastSyncedAtMillis: Long) : SyncStatus
+    data class Error(val message: String) : SyncStatus
+}
+
 /**
- * Phase 1 local-first repository backed by SharedPreferences JSON storage.
- * Handles local student accounts, instant Demo Mode, per-account exams,
- * default reminder preferences, Day/Night + accent palette theme settings,
- * and first-time page intro tracking.
+ * Local-first + Supabase cloud-backed repository.
+ * SharedPreferences acts as an instant offline cache; when SUPABASE_URL and SUPABASE_ANON_KEY
+ * are configured via AI Studio Secrets, cloud-backed accounts authenticate via Supabase Auth
+ * and sync exams & preferences with Postgres + Row Level Security.
  */
-class LocalExamRepository(context: Context) {
+class LocalExamRepository(
+    context: Context,
+    private val supabase: SupabaseClient = SupabaseClient()
+) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val isSupabaseConfigured: Boolean
+        get() = supabase.isConfigured
+
+    private val _supabaseSession = MutableStateFlow(loadSupabaseSession())
+    private val _syncStatus = MutableStateFlow<SyncStatus>(
+        if (!supabase.isConfigured) SyncStatus.LocalOnly
+        else if (_supabaseSession.value != null) SyncStatus.Ready
+        else SyncStatus.LocalOnly
+    )
+    val syncStatus = _syncStatus.asStateFlow()
 
     private val _accounts = MutableStateFlow(loadAccounts())
     val accounts: Flow<List<LocalAccount>> = _accounts.asStateFlow()
@@ -29,11 +58,11 @@ class LocalExamRepository(context: Context) {
     private val _activeAccount = MutableStateFlow(resolveInitialActiveAccount())
     val activeAccount = _activeAccount.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null)))
+    private val _themeMode = MutableStateFlow(ThemeMode.fromKey(safeGetString(KEY_THEME_MODE)))
     val themeMode = _themeMode.asStateFlow()
 
     private val _accentPalette = MutableStateFlow(
-        AppAccentPalette.fromKey(prefs.getString(KEY_ACCENT_PALETTE, null))
+        AppAccentPalette.fromKey(safeGetString(KEY_ACCENT_PALETTE))
     )
     val accentPalette = _accentPalette.asStateFlow()
 
@@ -43,8 +72,14 @@ class LocalExamRepository(context: Context) {
     private val _examsByAccount = MutableStateFlow(loadAllExams())
     private val _prefsByAccount = MutableStateFlow(loadAllUserPreferences())
 
+    private fun safeGetString(key: String): String? = try {
+        prefs.getString(key, null)
+    } catch (_: Exception) {
+        null
+    }
+
     private fun resolveInitialActiveAccount(): LocalAccount? {
-        val activeId = prefs.getString(KEY_ACTIVE_ACCOUNT_ID, null) ?: return null
+        val activeId = safeGetString(KEY_ACTIVE_ACCOUNT_ID) ?: return null
         if (activeId == DEMO_ACCOUNT.id) return null // Never auto-reenter Demo on cold start
         return _accounts.value.firstOrNull { it.id == activeId }
     }
@@ -76,10 +111,13 @@ class LocalExamRepository(context: Context) {
             return Result.failure(IllegalArgumentException("An account with this email already exists. Use Sign in below."))
         }
 
+        val fallbackSlug = cleanName.lowercase()
+            .replace(Regex("[^a-z0-9]"), "")
+            .ifBlank { "student_${UUID.randomUUID().toString().take(4)}" }
         val account = LocalAccount(
             id = "acct_${UUID.randomUUID().toString().take(10)}",
             fullName = cleanName.take(60),
-            email = cleanEmail.ifEmpty { "${cleanName.lowercase().replace(Regex("[^a-z0-9]"), "")}@local.study" },
+            email = cleanEmail.ifEmpty { "$fallbackSlug@local.study" },
             department = cleanDept,
             isDemo = false,
             createdAtMillis = System.currentTimeMillis()
@@ -121,13 +159,223 @@ class LocalExamRepository(context: Context) {
 
     fun signOut() {
         val current = _activeAccount.value
+        val session = _supabaseSession.value
+        if (session != null && supabase.isConfigured) {
+            syncScope.launch { supabase.signOut(session.accessToken) }
+        }
+        clearSupabaseSession()
         if (current?.isDemo == true) {
             val cleaned = _examsByAccount.value.toMutableMap()
             cleaned.remove(DEMO_ACCOUNT.id)
             _examsByAccount.value = cleaned
         }
+        _syncStatus.value = SyncStatus.LocalOnly
         prefs.edit().remove(KEY_ACTIVE_ACCOUNT_ID).apply()
         _activeAccount.value = null
+    }
+
+    suspend fun checkSupabaseConnection(): Result<String> = supabase.checkConnection()
+
+    suspend fun signUpWithSupabase(
+        fullName: String,
+        email: String,
+        password: String,
+        department: String
+    ): Result<Boolean> {
+        val cleanName = fullName.trim()
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.length < 2) {
+            return Result.failure(IllegalArgumentException("Please enter your full name."))
+        }
+        if (!cleanEmail.contains("@")) {
+            return Result.failure(IllegalArgumentException("Please enter a valid email address."))
+        }
+        if (password.length < 6) {
+            return Result.failure(IllegalArgumentException("Password must be at least 6 characters."))
+        }
+
+        val res = supabase.signUp(cleanEmail, password, cleanName, department)
+        return res.map { session ->
+            if (session == null) {
+                false // Email confirmation required
+            } else {
+                activateSupabaseSession(session)
+                syncWithSupabase()
+                true
+            }
+        }
+    }
+
+    suspend fun signInWithSupabase(
+        email: String,
+        password: String
+    ): Result<LocalAccount> {
+        val cleanEmail = email.trim().lowercase()
+        if (!cleanEmail.contains("@")) {
+            return Result.failure(IllegalArgumentException("Please enter a valid email address."))
+        }
+        if (password.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Please enter your password."))
+        }
+        return supabase.signIn(cleanEmail, password).map { session ->
+            val account = activateSupabaseSession(session)
+            syncWithSupabase()
+            account
+        }
+    }
+
+    suspend fun syncWithSupabase(): Result<Int> {
+        if (!supabase.isConfigured) {
+            _syncStatus.value = SyncStatus.LocalOnly
+            return Result.failure(IllegalStateException("Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets first."))
+        }
+        val currentAccount = _activeAccount.value
+        if (currentAccount == null || !currentAccount.isCloudBacked) {
+            _syncStatus.value = SyncStatus.LocalOnly
+            return Result.failure(IllegalStateException("Sign in with a Supabase cloud account to sync."))
+        }
+
+        _syncStatus.value = SyncStatus.Syncing
+        val validSession = ensureFreshSession()
+            .getOrElse { err ->
+                _syncStatus.value = SyncStatus.Error(err.message ?: "Session expired")
+                return Result.failure(err)
+            }
+
+        val userId = validSession.userId
+        val remoteExams = supabase.fetchExams(validSession.accessToken, userId)
+            .getOrElse { err ->
+                _syncStatus.value = SyncStatus.Error(err.message ?: "Unable to fetch exams")
+                return Result.failure(err)
+            }
+
+        // Merge local cache and remote rows using latest updatedAtMillis
+        val localList = _examsByAccount.value[userId].orEmpty()
+        val remoteById = remoteExams.associateBy { it.id }
+        val localById = localList.associateBy { it.id }
+        val allIds = (remoteById.keys + localById.keys)
+
+        val merged = mutableListOf<Exam>()
+        val toPush = mutableListOf<Exam>()
+        for (id in allIds) {
+            val local = localById[id]
+            val remote = remoteById[id]
+            when {
+                local != null && remote == null -> {
+                    merged.add(local)
+                    toPush.add(local)
+                }
+                remote != null && local == null -> {
+                    merged.add(remote)
+                }
+                local != null && remote != null -> {
+                    if (local.updatedAtMillis > remote.updatedAtMillis) {
+                        merged.add(local)
+                        toPush.add(local)
+                    } else {
+                        merged.add(remote)
+                    }
+                }
+            }
+        }
+
+        for (exam in toPush) {
+            supabase.upsertExam(validSession.accessToken, userId, exam)
+        }
+
+        val updatedMap = _examsByAccount.value.toMutableMap()
+        updatedMap[userId] = merged
+        _examsByAccount.value = updatedMap
+        persistExams(updatedMap.filterKeys { it != DEMO_ACCOUNT.id })
+
+        // Sync preferences + theme
+        supabase.fetchPreferences(validSession.accessToken, userId).onSuccess { remotePrefs ->
+            if (remotePrefs != null) {
+                val prefsMap = _prefsByAccount.value.toMutableMap()
+                prefsMap[userId] = remotePrefs.prefs
+                _prefsByAccount.value = prefsMap
+                persistUserPreferences(prefsMap)
+                _themeMode.value = remotePrefs.themeMode
+                _accentPalette.value = remotePrefs.accentPalette
+                prefs.edit()
+                    .putString(KEY_THEME_MODE, remotePrefs.themeMode.key)
+                    .putString(KEY_ACCENT_PALETTE, remotePrefs.accentPalette.key)
+                    .apply()
+            } else {
+                val localPrefs = _prefsByAccount.value[userId] ?: UserPreferences(accountId = userId)
+                supabase.upsertPreferences(
+                    validSession.accessToken,
+                    userId,
+                    localPrefs,
+                    _themeMode.value,
+                    _accentPalette.value
+                )
+            }
+        }
+
+        _syncStatus.value = SyncStatus.Synced(System.currentTimeMillis())
+        return Result.success(merged.size)
+    }
+
+    private fun activateSupabaseSession(session: SupabaseSession): LocalAccount {
+        saveSupabaseSession(session)
+        val cloudAccount = session.toLocalAccount()
+        val others = _accounts.value.filterNot { it.id == cloudAccount.id }
+        val updated = others + cloudAccount
+        _accounts.value = updated
+        saveAccounts(updated)
+        setActiveAccount(cloudAccount)
+        _syncStatus.value = SyncStatus.Ready
+        return cloudAccount
+    }
+
+    private suspend fun ensureFreshSession(): Result<SupabaseSession> {
+        val session = _supabaseSession.value
+            ?: return Result.failure(IllegalStateException("No active Supabase session."))
+        if (!session.isExpiredOrNearExpiry) return Result.success(session)
+        return supabase.refreshSession(session.refreshToken).onSuccess { refreshed ->
+            saveSupabaseSession(refreshed)
+        }
+    }
+
+    private fun mirrorExamAsync(accountId: String, exam: Exam) {
+        if (!supabase.isConfigured || accountId == DEMO_ACCOUNT.id) return
+        if (_activeAccount.value?.isCloudBacked != true || _activeAccount.value?.id != accountId) return
+        syncScope.launch {
+            val session = ensureFreshSession().getOrNull() ?: return@launch
+            supabase.upsertExam(session.accessToken, session.userId, exam)
+                .onSuccess { _syncStatus.value = SyncStatus.Synced(System.currentTimeMillis()) }
+                .onFailure { _syncStatus.value = SyncStatus.Error(it.message ?: "Sync pending") }
+        }
+    }
+
+    private fun deleteExamRemoteAsync(accountId: String, examId: String) {
+        if (!supabase.isConfigured || accountId == DEMO_ACCOUNT.id) return
+        if (_activeAccount.value?.isCloudBacked != true || _activeAccount.value?.id != accountId) return
+        syncScope.launch {
+            val session = ensureFreshSession().getOrNull() ?: return@launch
+            supabase.deleteExam(session.accessToken, session.userId, examId)
+                .onSuccess { _syncStatus.value = SyncStatus.Synced(System.currentTimeMillis()) }
+                .onFailure { _syncStatus.value = SyncStatus.Error(it.message ?: "Delete sync pending") }
+        }
+    }
+
+    private fun mirrorPreferencesAsync(accountId: String) {
+        if (!supabase.isConfigured || accountId == DEMO_ACCOUNT.id) return
+        if (_activeAccount.value?.isCloudBacked != true || _activeAccount.value?.id != accountId) return
+        val prefsSnapshot = _prefsByAccount.value[accountId] ?: UserPreferences(accountId = accountId)
+        val themeSnapshot = _themeMode.value
+        val paletteSnapshot = _accentPalette.value
+        syncScope.launch {
+            val session = ensureFreshSession().getOrNull() ?: return@launch
+            supabase.upsertPreferences(
+                session.accessToken,
+                session.userId,
+                prefsSnapshot,
+                themeSnapshot,
+                paletteSnapshot
+            )
+        }
     }
 
     private fun setActiveAccount(account: LocalAccount) {
@@ -138,23 +386,25 @@ class LocalExamRepository(context: Context) {
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
         prefs.edit().putString(KEY_THEME_MODE, mode.key).apply()
+        _activeAccount.value?.id?.let { mirrorPreferencesAsync(it) }
     }
 
     fun setAccentPalette(palette: AppAccentPalette) {
         _accentPalette.value = palette
         prefs.edit().putString(KEY_ACCENT_PALETTE, palette.key).apply()
+        _activeAccount.value?.id?.let { mirrorPreferencesAsync(it) }
     }
 
     fun markIntroSeen(intro: PageIntroId) {
-        val updated = _seenIntros.value + intro.key
-        _seenIntros.value = updated
-        prefs.edit().putStringSet(KEY_SEEN_INTROS, updated).apply()
+        val updated = HashSet(_seenIntros.value).apply { add(intro.key) }
+        _seenIntros.value = updated.toSet()
+        prefs.edit().putStringSet(KEY_SEEN_INTROS, HashSet(updated)).apply()
     }
 
     fun skipAllIntros() {
-        val all = PageIntroId.entries.map { it.key }.toSet()
-        _seenIntros.value = all
-        prefs.edit().putStringSet(KEY_SEEN_INTROS, all).apply()
+        val all = PageIntroId.entries.map { it.key }.toHashSet()
+        _seenIntros.value = all.toSet()
+        prefs.edit().putStringSet(KEY_SEEN_INTROS, HashSet(all)).apply()
     }
 
     fun resetAllIntros() {
@@ -181,6 +431,7 @@ class LocalExamRepository(context: Context) {
             updatedAtMillis = now
         )
         mutateAccountExams(accountId) { list -> list + created }
+        mirrorExamAsync(accountId, created)
         return Result.success(id)
     }
 
@@ -190,6 +441,7 @@ class LocalExamRepository(context: Context) {
             return Result.failure(IllegalArgumentException("Please enter an exam title."))
         }
         val now = System.currentTimeMillis()
+        var updatedExam: Exam? = null
         mutateAccountExams(accountId) { list ->
             list.map { existing ->
                 if (existing.id == exam.id) {
@@ -201,10 +453,11 @@ class LocalExamRepository(context: Context) {
                         seat = exam.seat.trim().take(32),
                         notes = exam.notes.trim().take(500),
                         updatedAtMillis = now
-                    )
+                    ).also { updatedExam = it }
                 } else existing
             }
         }
+        updatedExam?.let { mirrorExamAsync(accountId, it) }
         return Result.success(Unit)
     }
 
@@ -215,30 +468,58 @@ class LocalExamRepository(context: Context) {
         enabled: Boolean
     ): Result<Unit> {
         val now = System.currentTimeMillis()
+        var updatedExam: Exam? = null
         mutateAccountExams(accountId) { list ->
             list.map { exam ->
                 if (exam.id == examId) {
                     exam.withStageEnabled(stage, enabled).copy(updatedAtMillis = now)
+                        .also { updatedExam = it }
                 } else exam
             }
         }
+        updatedExam?.let { mirrorExamAsync(accountId, it) }
         return Result.success(Unit)
     }
 
     fun toggleCompleted(accountId: String, examId: String, completed: Boolean): Result<Unit> {
         val now = System.currentTimeMillis()
+        var updatedExam: Exam? = null
         mutateAccountExams(accountId) { list ->
             list.map { exam ->
-                if (exam.id == examId) exam.copy(completed = completed, updatedAtMillis = now)
-                else exam
+                if (exam.id == examId) {
+                    exam.copy(completed = completed, updatedAtMillis = now)
+                        .also { updatedExam = it }
+                } else exam
             }
         }
+        updatedExam?.let { mirrorExamAsync(accountId, it) }
         return Result.success(Unit)
     }
 
     fun deleteExam(accountId: String, examId: String): Result<Unit> {
         mutateAccountExams(accountId) { list -> list.filterNot { it.id == examId } }
+        deleteExamRemoteAsync(accountId, examId)
         return Result.success(Unit)
+    }
+
+    fun restoreExam(accountId: String, exam: Exam): Result<Unit> {
+        if (exam.id.isBlank() || exam.title.isBlank()) {
+            return Result.failure(IllegalArgumentException("Cannot restore an invalid exam."))
+        }
+        val restored = exam.copy(accountId = accountId, updatedAtMillis = System.currentTimeMillis())
+        mutateAccountExams(accountId) { list ->
+            if (list.any { it.id == restored.id }) list else list + restored
+        }
+        mirrorExamAsync(accountId, restored)
+        return Result.success(Unit)
+    }
+
+    fun restoreDemoExams(): Result<Int> {
+        val updatedMap = _examsByAccount.value.toMutableMap()
+        val seeded = seedDemoExams(DEMO_ACCOUNT.id)
+        updatedMap[DEMO_ACCOUNT.id] = seeded
+        _examsByAccount.value = updatedMap
+        return Result.success(seeded.size)
     }
 
     fun saveDefaultPreferences(accountId: String, userPrefs: UserPreferences): Result<Unit> {
@@ -247,6 +528,7 @@ class LocalExamRepository(context: Context) {
         _prefsByAccount.value = updated
         if (accountId != DEMO_ACCOUNT.id) {
             persistUserPreferences(updated)
+            mirrorPreferencesAsync(accountId)
         }
         return Result.success(Unit)
     }
@@ -261,11 +543,14 @@ class LocalExamRepository(context: Context) {
         }
     }
 
-    private fun loadSeenIntros(): Set<String> =
+    private fun loadSeenIntros(): Set<String> = try {
         prefs.getStringSet(KEY_SEEN_INTROS, emptySet())?.toSet() ?: emptySet()
+    } catch (_: Exception) {
+        emptySet()
+    }
 
     private fun loadAccounts(): List<LocalAccount> {
-        val raw = prefs.getString(KEY_ACCOUNTS, null) ?: return emptyList()
+        val raw = safeGetString(KEY_ACCOUNTS) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             buildList {
@@ -281,6 +566,7 @@ class LocalExamRepository(context: Context) {
                             email = obj.optString("email"),
                             department = obj.optString("department"),
                             isDemo = false,
+                            isCloudBacked = obj.optBoolean("isCloudBacked", false),
                             createdAtMillis = obj.optLong("createdAtMillis", 0L)
                         )
                     )
@@ -300,6 +586,7 @@ class LocalExamRepository(context: Context) {
                     put("fullName", a.fullName)
                     put("email", a.email)
                     put("department", a.department)
+                    put("isCloudBacked", a.isCloudBacked)
                     put("createdAtMillis", a.createdAtMillis)
                 }
             )
@@ -307,8 +594,49 @@ class LocalExamRepository(context: Context) {
         prefs.edit().putString(KEY_ACCOUNTS, array.toString()).apply()
     }
 
+    private fun loadSupabaseSession(): SupabaseSession? {
+        val raw = safeGetString(KEY_SUPABASE_SESSION) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val userId = obj.optString("userId")
+            val accessToken = obj.optString("accessToken")
+            val refreshToken = obj.optString("refreshToken")
+            if (userId.isBlank() || accessToken.isBlank() || refreshToken.isBlank()) return null
+            SupabaseSession(
+                userId = userId,
+                email = obj.optString("email"),
+                fullName = obj.optString("fullName"),
+                department = obj.optString("department"),
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtMillis = obj.optLong("expiresAtMillis", 0L)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveSupabaseSession(session: SupabaseSession) {
+        _supabaseSession.value = session
+        val obj = JSONObject().apply {
+            put("userId", session.userId)
+            put("email", session.email)
+            put("fullName", session.fullName)
+            put("department", session.department)
+            put("accessToken", session.accessToken)
+            put("refreshToken", session.refreshToken)
+            put("expiresAtMillis", session.expiresAtMillis)
+        }
+        prefs.edit().putString(KEY_SUPABASE_SESSION, obj.toString()).apply()
+    }
+
+    private fun clearSupabaseSession() {
+        _supabaseSession.value = null
+        prefs.edit().remove(KEY_SUPABASE_SESSION).apply()
+    }
+
     private fun loadAllExams(): Map<String, List<Exam>> {
-        val raw = prefs.getString(KEY_EXAMS_MAP, null) ?: return emptyMap()
+        val raw = safeGetString(KEY_EXAMS_MAP) ?: return emptyMap()
         return try {
             val root = JSONObject(raw)
             buildMap {
@@ -385,7 +713,7 @@ class LocalExamRepository(context: Context) {
     }
 
     private fun loadAllUserPreferences(): Map<String, UserPreferences> {
-        val raw = prefs.getString(KEY_PREFS_MAP, null) ?: return emptyMap()
+        val raw = safeGetString(KEY_PREFS_MAP) ?: return emptyMap()
         return try {
             val root = JSONObject(raw)
             buildMap {
@@ -436,6 +764,7 @@ class LocalExamRepository(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ACCENT_PALETTE = "accent_palette"
         private const val KEY_SEEN_INTROS = "seen_page_intros"
+        private const val KEY_SUPABASE_SESSION = "supabase_session_json"
 
         val DEMO_ACCOUNT = LocalAccount(
             id = "demo_local_user",
@@ -502,6 +831,19 @@ class LocalExamRepository(context: Context) {
                     room = "Auditorium West",
                     seat = "Row F · 9",
                     notes = "Prepare essay outlines for 20th-century treaties, economic shifts, and primary source prompts.",
+                    remind3Days = true, remind2Days = true, remind1Day = true, remind1Hour = true
+                ),
+                Exam(
+                    id = "demo_economics",
+                    accountId = uid,
+                    title = "Macroeconomics Seminar Paper",
+                    courseCode = "ECON-220",
+                    subjectKey = SubjectCategory.BUSINESS.key,
+                    examTimeMillis = now + 10 * day + 3 * hour,
+                    durationMinutes = 120,
+                    room = "Business Hall 308",
+                    seat = "Desk 14",
+                    notes = "Review fiscal vs. monetary policy case studies, inflation models, and GDP growth charts.",
                     remind3Days = true, remind2Days = true, remind1Day = true, remind1Hour = true
                 ),
                 Exam(

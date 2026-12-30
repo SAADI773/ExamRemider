@@ -28,14 +28,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,11 +84,13 @@ import com.example.data.LocalAccount
 import com.example.data.LocalExamRepository
 import com.example.data.PageIntroId
 import com.example.data.ReminderStage
+import com.example.data.StudyWorkspaceRepository
 import com.example.reminders.ExamAlarmScheduler
 import com.example.ui.AppDestination
 import com.example.ui.AppTab
 import com.example.ui.ExamViewModel
 import com.example.ui.UiState
+import com.example.ui.components.AiAssistantV2Dialog
 import com.example.ui.components.PageIntroOverlay
 import com.example.ui.components.RunningAnimeCatOverlay
 import com.example.ui.components.StarterSplashScreen
@@ -93,6 +100,8 @@ import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.ExamDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudyMaterialsScreen
+import com.example.ui.screens.TodoScreen
 import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.AppAccentPalette
 import com.example.ui.theme.ExamReminderTheme
@@ -115,6 +124,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val repository = remember(context) { LocalExamRepository(context.applicationContext) }
+            val workspaceRepository = remember(context) { StudyWorkspaceRepository(context.applicationContext) }
             val themeMode by repository.themeMode.collectAsStateWithLifecycle()
             val accentPalette by repository.accentPalette.collectAsStateWithLifecycle()
             val pendingExamId by deepLinkExamId.collectAsStateWithLifecycle()
@@ -125,6 +135,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 ExamReminderApp(
                     repository = repository,
+                    workspaceRepository = workspaceRepository,
                     themeMode = themeMode,
                     accentPalette = accentPalette,
                     deepLinkExamId = pendingExamId,
@@ -148,6 +159,7 @@ private enum class RootStage { SPLASH, WELCOME, SHELL }
 @Composable
 fun ExamReminderApp(
     repository: LocalExamRepository,
+    workspaceRepository: StudyWorkspaceRepository,
     themeMode: ThemeMode,
     accentPalette: AppAccentPalette,
     deepLinkExamId: String?,
@@ -217,6 +229,7 @@ fun ExamReminderApp(
                     key(account.id) {
                         AuthenticatedShell(
                             repository = repository,
+                            workspaceRepository = workspaceRepository,
                             account = account,
                             themeMode = themeMode,
                             accentPalette = accentPalette,
@@ -235,6 +248,7 @@ fun ExamReminderApp(
 @Composable
 private fun AuthenticatedShell(
     repository: LocalExamRepository,
+    workspaceRepository: StudyWorkspaceRepository,
     account: LocalAccount,
     themeMode: ThemeMode,
     accentPalette: AppAccentPalette,
@@ -271,6 +285,19 @@ private fun AuthenticatedShell(
     var currentTab by remember { mutableStateOf(AppTab.EXAMS) }
     var destination by remember { mutableStateOf<AppDestination>(AppDestination.Tabs) }
     var armedAlarmCount by remember { mutableIntStateOf(0) }
+    var showAiV2Dialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(account.id) {
+        workspaceRepository.ensureDemoSeeded(account.id)
+    }
+
+    val todos by workspaceRepository.observeTodos(account.id)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val folders by workspaceRepository.observeFolders(account.id)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val materials by workspaceRepository.observeMaterials(account.id)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeTodoCount = todos.count { !it.completed }
 
     var hasNotifPermission by remember {
         mutableStateOf(ExamAlarmScheduler.hasNotificationPermission(context))
@@ -401,12 +428,15 @@ private fun AuthenticatedShell(
         is AppDestination.Tabs -> when (currentTab) {
             AppTab.EXAMS -> PageIntroId.HOME
             AppTab.ALERTS -> PageIntroId.ALERTS
+            AppTab.TODO -> PageIntroId.HOME
+            AppTab.FOLDERS -> PageIntroId.HOME
             AppTab.SETTINGS -> PageIntroId.SETTINGS
         }
         is AppDestination.ExamDetail -> PageIntroId.EXAM_DETAIL
         is AppDestination.AddEditExam -> PageIntroId.ADD_EDIT
     }
-    val showIntroOverlay = activeIntro.key !in seenIntros
+    val showIntroOverlay = (currentTab == AppTab.EXAMS || currentTab == AppTab.ALERTS || currentTab == AppTab.SETTINGS || destination !is AppDestination.Tabs) &&
+        activeIntro.key !in seenIntros
 
     val upcomingForDrawer = remember(allExams, nowMillis / 60_000L) {
         allExams.filter {
@@ -444,7 +474,13 @@ private fun AuthenticatedShell(
                     scope.launch { drawerState.close() }
                     destination = AppDestination.Tabs
                     currentTab = tab
-                }
+                },
+                onOpenAiAssistantV2 = {
+                    scope.launch { drawerState.close() }
+                    showAiV2Dialog = true
+                },
+                todoActiveCount = activeTodoCount,
+                folderCount = folders.size
             )
         }
     ) {
@@ -658,6 +694,64 @@ private fun AuthenticatedShell(
                                             }
                                         )
 
+                                        AppTab.TODO -> TodoScreen(
+                                            todos = todos,
+                                            onAddTodo = { draft ->
+                                                workspaceRepository.addTodo(account.id, draft)
+                                                    .onSuccess { viewModel.emitFeedback("Task added to your To-Do list") }
+                                            },
+                                            onToggleTodo = { id, done ->
+                                                workspaceRepository.toggleTodo(account.id, id, done)
+                                            },
+                                            onDeleteTodo = { id ->
+                                                val removed = workspaceRepository.deleteTodo(account.id, id)
+                                                if (removed != null) {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        val res = snackbarHostState.showSnackbar(
+                                                            message = "Deleted \"${removed.title}\"",
+                                                            actionLabel = "Undo",
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) {
+                                                            workspaceRepository.restoreTodo(account.id, removed)
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onClearCompleted = {
+                                                workspaceRepository.clearCompletedTodos(account.id)
+                                                viewModel.emitFeedback("Completed tasks cleared")
+                                            },
+                                            onOpenSidebar = { scope.launch { drawerState.open() } }
+                                        )
+
+                                        AppTab.FOLDERS -> StudyMaterialsScreen(
+                                            folders = folders,
+                                            materials = materials,
+                                            onCreateFolder = { name, desc, subjectKey ->
+                                                workspaceRepository.createFolder(account.id, name, desc, subjectKey)
+                                                    .onSuccess { viewModel.emitFeedback("Folder \"$name\" created") }
+                                            },
+                                            onDeleteFolder = { folderId ->
+                                                workspaceRepository.deleteFolder(account.id, folderId)
+                                                viewModel.emitFeedback("Folder deleted")
+                                            },
+                                            onAddMaterial = { draft ->
+                                                workspaceRepository.addMaterial(account.id, draft)
+                                                    .onSuccess { viewModel.emitFeedback("Material saved to folder") }
+                                            },
+                                            onToggleMaterialDone = { id, done ->
+                                                workspaceRepository.toggleMaterialDone(account.id, id, done)
+                                            },
+                                            onDeleteMaterial = { id ->
+                                                workspaceRepository.deleteMaterial(account.id, id)
+                                                viewModel.emitFeedback("Material removed")
+                                            },
+                                            onOpenSidebar = { scope.launch { drawerState.open() } },
+                                            onFeedback = viewModel::emitFeedback
+                                        )
+
                                         AppTab.SETTINGS -> SettingsScreen(
                                             displayName = account.fullName,
                                             email = account.email,
@@ -785,33 +879,41 @@ private fun AuthenticatedShell(
                             }
                         }
 
-                        // Running anime cat mascot patrolling above the bottom bar (hidden during intro overlay)
-                        val nextUpcomingExam = remember(allExams, nowMillis / 60_000L) {
-                            allExams.filter { !it.completed && it.examTimeMillis > nowMillis }
-                                .minByOrNull { it.examTimeMillis }
-                        }
-                        val dynamicCatMessage = remember(nextUpcomingExam?.id, nowMillis / 60_000L) {
-                            nextUpcomingExam?.let { exam ->
-                                val diffHours = ((exam.examTimeMillis - nowMillis) / 3_600_000L).coerceAtLeast(0L)
-                                val shortName = exam.title.take(18)
-                                if (diffHours >= 24L) {
-                                    "Next: $shortName in ${diffHours / 24L}d! Fighting~"
-                                } else if (diffHours >= 1L) {
-                                    "Next: $shortName in ${diffHours}h! Meow~"
-                                } else {
-                                    "$shortName starts soon! You got this! ✨"
-                                }
-                            }
-                        }
-                        RunningAnimeCatOverlay(
-                            enabled = catCompanionEnabled && !showIntroOverlay && destination !is AppDestination.AddEditExam,
-                            bottomPadding = if (showChrome && !isWide) 0.dp else 4.dp,
-                            dynamicMessage = dynamicCatMessage,
-                            modifier = Modifier.matchParentSize()
-                        )
                     }
                 }
             }
+
+            // Full-screen roaming anime cat mascot (moves freely across the entire screen, including over nav bar!)
+            val nextUpcomingExam = remember(allExams, nowMillis / 60_000L) {
+                allExams.filter { !it.completed && it.examTimeMillis > nowMillis }
+                    .minByOrNull { it.examTimeMillis }
+            }
+            val dynamicCatMessage = remember(nextUpcomingExam?.id, nowMillis / 60_000L) {
+                nextUpcomingExam?.let { exam ->
+                    val diffHours = ((exam.examTimeMillis - nowMillis) / 3_600_000L).coerceAtLeast(0L)
+                    val shortName = exam.title.take(18)
+                    if (diffHours >= 24L) {
+                        "Next: $shortName in ${diffHours / 24L}d! Fighting~"
+                    } else if (diffHours >= 1L) {
+                        "Next: $shortName in ${diffHours}h! Meow~"
+                    } else {
+                        "$shortName starts soon! You got this! ✨"
+                    }
+                }
+            }
+            RunningAnimeCatOverlay(
+                enabled = catCompanionEnabled && !showIntroOverlay && destination !is AppDestination.AddEditExam && !showAiV2Dialog,
+                bottomPadding = 4.dp,
+                dynamicMessage = dynamicCatMessage,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            )
+        }
+
+        // AI Assistant v2.0 Coming Soon popup (triggered from the Sidebar)
+        if (showAiV2Dialog) {
+            AiAssistantV2Dialog(onDismiss = { showAiV2Dialog = false })
         }
 
         // First-time per-page story & function intro overlay with Skip option
@@ -838,6 +940,8 @@ private fun TabIcon(tab: AppTab, selected: Boolean) {
     val icon = when (tab) {
         AppTab.EXAMS -> if (selected) Icons.Rounded.School else Icons.Outlined.School
         AppTab.ALERTS -> if (selected) Icons.Rounded.Notifications else Icons.Outlined.Notifications
+        AppTab.TODO -> if (selected) Icons.Rounded.TaskAlt else Icons.Outlined.TaskAlt
+        AppTab.FOLDERS -> if (selected) Icons.Rounded.Folder else Icons.Outlined.Folder
         AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
     }
     Icon(imageVector = icon, contentDescription = tab.label)

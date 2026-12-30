@@ -22,10 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +63,9 @@ fun UpcomingExamsDrawerContent(
     onSelectExam: (String) -> Unit,
     onAddExamClick: () -> Unit,
     onSelectTab: (AppTab) -> Unit,
+    onOpenAiAssistantV2: () -> Unit = {},
+    todoActiveCount: Int = 0,
+    folderCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     ModalDrawerSheet(
@@ -268,6 +274,53 @@ fun UpcomingExamsDrawerContent(
                 icon = { Icon(Icons.Rounded.Notifications, contentDescription = null) },
                 label = { Text("Alert Timeline") },
                 modifier = Modifier.testTag("sidebar_nav_alerts")
+            )
+            NavigationDrawerItem(
+                selected = currentTab == AppTab.TODO,
+                onClick = { onSelectTab(AppTab.TODO) },
+                icon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null) },
+                label = { Text("To-Do List") },
+                badge = if (todoActiveCount > 0) {
+                    { Text(todoActiveCount.toString()) }
+                } else null,
+                modifier = Modifier.testTag("sidebar_nav_todo")
+            )
+            NavigationDrawerItem(
+                selected = currentTab == AppTab.FOLDERS,
+                onClick = { onSelectTab(AppTab.FOLDERS) },
+                icon = { Icon(Icons.Rounded.Folder, contentDescription = null) },
+                label = { Text("Study Folders") },
+                badge = if (folderCount > 0) {
+                    { Text(folderCount.toString()) }
+                } else null,
+                modifier = Modifier.testTag("sidebar_nav_folders")
+            )
+            NavigationDrawerItem(
+                selected = false,
+                onClick = onOpenAiAssistantV2,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                label = { Text("AI Assistant") },
+                badge = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "v2 Soon",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                },
+                modifier = Modifier.testTag("sidebar_nav_ai_v2")
             )
             NavigationDrawerItem(
                 selected = currentTab == AppTab.SETTINGS,

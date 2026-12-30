@@ -47,6 +47,8 @@ sealed interface AppDestination {
 enum class AppTab(val label: String) {
     EXAMS("Exams"),
     ALERTS("Alerts"),
+    TODO("To-Do"),
+    FOLDERS("Folders"),
     SETTINGS("Settings")
 }
 

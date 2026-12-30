@@ -120,7 +120,8 @@ fun RunningAnimeCatOverlay(
     var messageIndex by remember { mutableIntStateOf(0) }
     var tapToken by remember { mutableIntStateOf(0) }
 
-    val xFraction = remember { Animatable(0.08f) }
+    val xFraction = remember { Animatable(0.10f) }
+    val yFraction = remember { Animatable(0.78f) }
     val hopOffset = remember { Animatable(0f) }
 
     // High-FPS continuous animations for gait, tail, ears, scarf, and natural eye blinks
@@ -129,7 +130,7 @@ fun RunningAnimeCatOverlay(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, easing = LinearEasing),
+            animation = tween(durationMillis = 460, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "cat_run_cycle"
@@ -154,49 +155,59 @@ fun RunningAnimeCatOverlay(
     )
     val isBlinking = blinkClock > 0.93f
 
-    // Continuous run-pause-speak patrol loop across the screen
+    // Full-screen 2D patrol waypoints visiting corners, top, center, sides, and bottom!
+    val waypoints = remember {
+        listOf(
+            0.84f to 0.72f,
+            0.14f to 0.34f,
+            0.80f to 0.16f,
+            0.46f to 0.50f,
+            0.10f to 0.84f,
+            0.78f to 0.44f,
+            0.22f to 0.18f,
+            0.86f to 0.88f,
+            0.40f to 0.28f,
+            0.12f to 0.60f
+        )
+    }
+
     LaunchedEffect(enabled) {
-        var goingRight = true
+        var wpIndex = 0
         while (true) {
-            facingRight = goingRight
+            val (targetX, targetY) = waypoints[wpIndex % waypoints.size]
+            facingRight = targetX >= xFraction.value
             isRunning = true
 
-            val startTarget = if (goingRight) 0.42f else 0.58f
-            val endTarget = if (goingRight) 0.90f else 0.10f
+            val dx = targetX - xFraction.value
+            val dy = targetY - yFraction.value
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(0.18f)
+            val travelMs = (dist * 3900f).toInt().coerceIn(1900, 4200)
 
-            // Run to middle of the screen
-            xFraction.animateTo(
-                targetValue = startTarget,
-                animationSpec = tween(durationMillis = 2700, easing = LinearEasing)
-            )
+            // Move smoothly along X and Y across the full viewport simultaneously
+            val jobX = launch {
+                xFraction.animateTo(
+                    targetValue = targetX,
+                    animationSpec = tween(durationMillis = travelMs, easing = FastOutSlowInEasing)
+                )
+            }
+            val jobY = launch {
+                yFraction.animateTo(
+                    targetValue = targetY,
+                    animationSpec = tween(durationMillis = travelMs, easing = FastOutSlowInEasing)
+                )
+            }
+            jobX.join()
+            jobY.join()
 
-            // Pause briefly mid-screen and pop a message from her mouth
+            // Pause at the spot and pop up a friendly message from her mouth
             isRunning = false
             messageIndex = (messageIndex + 1) % messagePool.size
             showBubble = true
-            delay(2800L)
-
-            // Keep running toward the opposite edge with her bubble still trailing briefly
-            isRunning = true
-            xFraction.animateTo(
-                targetValue = endTarget,
-                animationSpec = tween(durationMillis = 2800, easing = LinearEasing)
-            )
+            delay(2700L)
             showBubble = false
+            delay(450L)
 
-            // Short playful pause at the side before turning around
-            isRunning = false
-            delay(750L)
-
-            // One extra cheerful meow near the edge every other pass
-            if (!goingRight) {
-                messageIndex = (messageIndex + 1) % messagePool.size
-                showBubble = true
-                delay(2200L)
-                showBubble = false
-            }
-
-            goingRight = !goingRight
+            wpIndex += 1
         }
     }
 
@@ -215,16 +226,21 @@ fun RunningAnimeCatOverlay(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(bottom = bottomPadding)
+            .padding(top = 8.dp, bottom = bottomPadding)
     ) {
         val maxW = maxWidth
+        val maxH = maxHeight
         val usableWidthPx = with(density) { (maxW - catWidth).coerceAtLeast(1.dp).toPx() }
+        val usableHeightPx = with(density) { (maxH - catHeight).coerceAtLeast(1.dp).toPx() }
         val catXPx = (xFraction.value * usableWidthPx).roundToInt()
+        val catYPx = (yFraction.value * usableHeightPx).roundToInt()
         val hopYPx = with(density) { hopOffset.value.dp.toPx() }.roundToInt()
+
         val nearRightEdge = xFraction.value > 0.56f
+        val nearTopEdge = yFraction.value < 0.24f
         val currentMessage = messagePool[messageIndex % messagePool.size]
 
-        // Speech bubble positioned directly above Mochi's mouth with a directional tail
+        // Speech bubble positioned directly above (or below when near top!) Mochi's mouth
         val bubbleWidth = 178.dp
         val bubbleOffsetXPx = with(density) {
             val catCenterPx = catXPx + (catWidth.toPx() * 0.5f)
@@ -239,6 +255,16 @@ fun RunningAnimeCatOverlay(
             desiredLeft.coerceIn(minLeft, maxLeft).roundToInt()
         }
 
+        val bubbleOffsetYPx = with(density) {
+            if (nearTopEdge) {
+                // Place bubble cleanly below Mochi's mouth when near top of screen
+                catYPx + hopYPx + (catHeight - 6.dp).toPx().roundToInt()
+            } else {
+                // Place bubble directly above Mochi's mouth
+                (catYPx + hopYPx - 54.dp.toPx().roundToInt()).coerceAtLeast(4.dp.toPx().roundToInt())
+            }
+        }
+
         val pointerFraction = with(density) {
             val catCenterPx = catXPx + (catWidth.toPx() * 0.5f)
             val mouthX = if (facingRight) catCenterPx + 16.dp.toPx() else catCenterPx - 16.dp.toPx()
@@ -248,14 +274,14 @@ fun RunningAnimeCatOverlay(
         // Animated comic speech bubble popping out from Mochi's mouth
         Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset { IntOffset(x = bubbleOffsetXPx, y = hopYPx - with(density) { (catHeight - 2.dp).toPx() }.roundToInt()) }
+                .align(Alignment.TopStart)
+                .offset { IntOffset(x = bubbleOffsetXPx, y = bubbleOffsetYPx) }
         ) {
             AnimatedVisibility(
                 visible = showBubble,
                 enter = fadeIn(tween(180)) + scaleIn(
                     initialScale = 0.45f,
-                    transformOrigin = TransformOrigin(pointerFraction, 1f),
+                    transformOrigin = TransformOrigin(pointerFraction, if (nearTopEdge) 0f else 1f),
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMediumLow
@@ -263,13 +289,14 @@ fun RunningAnimeCatOverlay(
                 ),
                 exit = fadeOut(tween(160)) + scaleOut(
                     targetScale = 0.55f,
-                    transformOrigin = TransformOrigin(pointerFraction, 1f),
+                    transformOrigin = TransformOrigin(pointerFraction, if (nearTopEdge) 0f else 1f),
                     animationSpec = tween(160, easing = FastOutSlowInEasing)
                 )
             ) {
                 MouthSpeechBubble(
                     message = currentMessage,
                     pointerFraction = pointerFraction,
+                    pointUpward = nearTopEdge,
                     accentColor = scarfColor,
                     isDark = isDark,
                     modifier = Modifier.width(bubbleWidth)
@@ -281,8 +308,8 @@ fun RunningAnimeCatOverlay(
         val interactionSource = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset { IntOffset(x = catXPx, y = hopYPx) }
+                .align(Alignment.TopStart)
+                .offset { IntOffset(x = catXPx, y = catYPx + hopYPx) }
                 .size(width = catWidth, height = catHeight)
                 .semantics {
                     contentDescription = "Mochi the study cat. Tap for an encouraging message."
@@ -327,6 +354,7 @@ fun RunningAnimeCatOverlay(
 private fun MouthSpeechBubble(
     message: String,
     pointerFraction: Float,
+    pointUpward: Boolean,
     accentColor: Color,
     isDark: Boolean,
     modifier: Modifier = Modifier
@@ -335,7 +363,39 @@ private fun MouthSpeechBubble(
     val borderColor = accentColor.copy(alpha = if (isDark) 0.72f else 0.55f)
     val textColor = if (isDark) Color(0xFFF3F6FF) else Color(0xFF1A2238)
 
+    val tail: @Composable () -> Unit = {
+        Canvas(
+            modifier = Modifier
+                .width(178.dp)
+                .height(8.dp)
+        ) {
+            val tipX = size.width * pointerFraction
+            val baseHalf = 5.5.dp.toPx()
+            val tailPath = Path().apply {
+                if (pointUpward) {
+                    moveTo(tipX - baseHalf, size.height)
+                    lineTo(tipX, 0f)
+                    lineTo(tipX + baseHalf, size.height)
+                } else {
+                    moveTo(tipX - baseHalf, 0f)
+                    lineTo(tipX, size.height)
+                    lineTo(tipX + baseHalf, 0f)
+                }
+                close()
+            }
+            drawPath(path = tailPath, color = bubbleBg)
+            if (pointUpward) {
+                drawLine(borderColor, Offset(tipX - baseHalf, size.height), Offset(tipX, 0f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(borderColor, Offset(tipX, 0f), Offset(tipX + baseHalf, size.height), 1.5.dp.toPx(), StrokeCap.Round)
+            } else {
+                drawLine(borderColor, Offset(tipX - baseHalf, 0f), Offset(tipX, size.height), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(borderColor, Offset(tipX, size.height), Offset(tipX + baseHalf, 0f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
+
     Column(modifier = modifier) {
+        if (pointUpward) tail()
         Surface(
             color = bubbleBg,
             shape = RoundedCornerShape(16.dp),
@@ -354,36 +414,7 @@ private fun MouthSpeechBubble(
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
             )
         }
-        // Triangular speech tail aiming straight at the cat's mouth
-        Canvas(
-            modifier = Modifier
-                .width(178.dp)
-                .height(8.dp)
-        ) {
-            val tipX = size.width * pointerFraction
-            val baseHalf = 5.5.dp.toPx()
-            val tailPath = Path().apply {
-                moveTo(tipX - baseHalf, 0f)
-                lineTo(tipX, size.height)
-                lineTo(tipX + baseHalf, 0f)
-                close()
-            }
-            drawPath(path = tailPath, color = bubbleBg)
-            drawLine(
-                color = borderColor,
-                start = Offset(tipX - baseHalf, 0f),
-                end = Offset(tipX, size.height),
-                strokeWidth = 1.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = borderColor,
-                start = Offset(tipX, size.height),
-                end = Offset(tipX + baseHalf, 0f),
-                strokeWidth = 1.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        }
+        if (!pointUpward) tail()
     }
 }
 
